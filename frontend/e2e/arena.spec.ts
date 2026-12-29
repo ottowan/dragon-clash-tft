@@ -1,0 +1,252 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const url = process.env.GAME_URL ?? "http://localhost:8093";
+const open = async (p: Page) => {
+  await p.addInitScript(() => localStorage.setItem("boardGuide", "1"));
+  await p.goto(url);
+};
+const solo = async (p: Page, bots: number, hero = "ทีมไฟ") => {
+  await p.getByRole("button", { name: hero, exact: true }).click();
+  await p.getByRole("button", { name: `บอท ${bots} ตัว` }).click();
+  await p.getByRole("button", { name: "เล่นกับบอทเลย" }).click();
+};
+const phase = (p: Page) => p.locator(".play").getAttribute("data-phase");
+const draft = async (...pages: Page[]) => {
+  while ((await phase(pages[0])) === "draft")
+    for (const p of pages) {
+      if (await p.locator(".say.mine").count()) {
+        await p.locator(".market .dragonCard:enabled:not(:has(mark))").first().click({ timeout: 1000 }).catch(() => {});
+        await p.getByRole("button", { name: "เอาตัวนี้" }).click({ timeout: 1000 }).catch(() => {});
+      }
+      await p.waitForTimeout(120);
+    }
+};
+const buy = async (p: Page) => {
+  await p.locator(".shop .dragonCard").first().click();
+  await p.getByRole("button", { name: "เอาตัวนี้" }).click();
+  await expect(p.getByRole("button", { name: "พร้อมสู้!" })).toBeVisible();
+};
+const spot = (p: Page, to: number) =>
+  p.locator(`[data-to="${to}"]`).evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+/** The place a dragon stands on, as the page shows it. */
+const place = (p: Page, id: string) =>
+  p.evaluate((id) => {
+    const g = document.querySelector(`.grip[data-id="${id}"]`)!,
+      seat = g.closest<HTMLElement>(".seat");
+    if (seat) return +seat.dataset.to!;
+    const u = g.closest(".unit")!.getBoundingClientRect();
+    const d = [...document.querySelectorAll<SVGElement>("polygon[data-to]")].map((c) => {
+      const r = c.getBoundingClientRect();
+      return { to: +c.dataset.to!, far: Math.hypot(r.x + r.width / 2 - u.x - u.width / 2, r.y + r.height / 2 - u.bottom) };
+    });
+    return d.sort((a, b) => a.far - b.far)[0].to;
+  }, id);
+const grips = (p: Page) => p.locator(".unit .grip").evaluateAll((a) => a.map((e) => (e as HTMLElement).dataset.id!));
+const center = async (p: Page, id: string) => {
+  const b = (await p.locator(`.grip[data-id="${id}"]`).boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height * 0.6 };
+};
+const drag = async (p: Page, id: string, to: number) => {
+  const a = await center(p, id),
+    b = await spot(p, to);
+  await p.mouse.move(a.x, a.y);
+  await p.mouse.down();
+  await p.mouse.move(b.x, b.y, { steps: 8 });
+  await p.mouse.up();
+};
+
+for (const [w, h] of [[320, 640], [390, 760], [768, 1024], [1280, 800]])
+  for (const bots of [1, 5])
+    test(`${bots} bots fit ${w}x${h}`, async ({ page }) => {
+      test.setTimeout(70000);
+      await page.setViewportSize({ width: w, height: h });
+      await open(page);
+      await solo(page, bots);
+      const fits = async () => {
+        const out = await page.evaluate(() =>
+          [...document.querySelectorAll(".ranks li, .ranks u, .dragonCard, .deeds button, .seat, .say, .tell, .verdict")]
+            .filter((e) => {
+              const r = e.getBoundingClientRect();
+              return r.width && (r.right > innerWidth + 1 || r.left < -1);
+            })
+            .map((e) => e.className || e.tagName),
+        );
+        expect(out).toEqual([]);
+        if (h > 700) expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(4);
+      };
+      await expect(page.locator(".market .dragonCard")).toHaveCount(2 * (bots + 1) + 3);
+      await fits();
+      await draft(page);
+      await fits();
+      await page.getByRole("button", { name: "พร้อมสู้!" }).click();
+      await expect(page.locator(".board .foe").first()).toBeVisible();
+      await fits();
+      await expect(page.locator(".verdict")).toBeVisible({ timeout: 35000 });
+      await fits();
+      await page.getByRole("button", { name: "รอบต่อไป" }).click();
+      await expect(page.locator(".shop .dragonCard")).toHaveCount(5);
+      await fits();
+      await buy(page);
+      await fits();
+    });
+
+test("a dragon can be dragged, swapped, benched and moved by tapping", async ({ page }) => {
+  await open(page);
+  await solo(page, 1);
+  await draft(page);
+  const [a, b] = await grips(page);
+  await drag(page, a, 14);
+  await expect.poll(() => place(page, a)).toBe(14);
+  await drag(page, b, 10);
+  await expect.poll(() => place(page, b)).toBe(10);
+  await drag(page, b, 14); // onto the other one: they swap
+  await expect.poll(() => place(page, a)).toBe(10);
+  expect(await place(page, b)).toBe(14);
+  await drag(page, a, 16);
+  await expect.poll(() => place(page, a)).toBe(16);
+  const c = await center(page, a);
+  await page.mouse.click(c.x, c.y);
+  const t = await spot(page, 2);
+  await page.mouse.click(t.x, t.y);
+  await expect.poll(() => place(page, a)).toBe(2);
+  // Dropped outside the board it goes back.
+  const f = await center(page, a);
+  await page.mouse.move(f.x, f.y);
+  await page.mouse.down();
+  await page.mouse.move(8, 300, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => place(page, a)).toBe(2);
+  await page.reload();
+  await expect(page.locator(".unit .grip").first()).toBeVisible();
+  expect([await place(page, a), await place(page, b)]).toEqual([2, 14]);
+});
+
+test("a finger can drag too", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await open(page);
+  await solo(page, 1);
+  await draft(page);
+  const [a] = await grips(page),
+    from = await center(page, a),
+    to = await spot(page, 12);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type: string, x?: number, y?: number) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: x === undefined ? [] : [{ x, y: y! }] });
+  await touch("touchStart", from.x, from.y);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8);
+  await touch("touchEnd");
+  await expect.poll(() => place(page, a)).toBe(12);
+  await ctx.close();
+});
+
+test("two people play one round, and the rival's places stay secret", async ({ browser }) => {
+  test.setTimeout(70000);
+  const [x, y] = await Promise.all([1, 2].map(async () => (await browser.newContext()).newPage()));
+  await open(x);
+  await x.getByRole("button", { name: "ทีมดิน", exact: true }).click();
+  await x.getByRole("button", { name: "สร้างห้องชวนเพื่อน" }).click();
+  const code = (await x.locator(".code").innerText()).trim().slice(-6);
+  await open(y);
+  await y.getByLabel("รหัสห้อง").fill(code);
+  await y.getByRole("button", { name: "เข้าห้อง" }).click();
+  await y.getByRole("button", { name: "พร้อมเล่น" }).click();
+  await x.getByRole("button", { name: "เริ่มเกม" }).click();
+  await draft(x, y);
+  await expect(y.locator(".scout")).toBeVisible();
+  expect(await y.locator(".board .foe").count()).toBe(0);
+  await x.getByRole("button", { name: /เกราะราก/ }).click();
+  await expect(x.getByRole("button", { name: /เกราะราก/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(y.locator(".cast")).toHaveCount(0); // a rival is not warned
+  await x.getByRole("button", { name: "พร้อมสู้!" }).click();
+  await expect(x.getByText("พร้อมแล้ว รอคนอื่น")).toBeVisible();
+  await y.getByRole("button", { name: "พร้อมสู้!" }).click();
+  await expect(y.locator(".cast")).toBeVisible();
+  await expect(x.locator(".ranks u")).toHaveText(["★0", "★0"]); // the stars do not give the end away
+  // Both see the same fight, each from their own side.
+  await expect(x.locator(".verdict")).toBeVisible({ timeout: 35000 });
+  await expect(y.locator(".verdict")).toBeVisible();
+  const [a, b] = [await x.locator(".verdict strong").innerText(), await y.locator(".verdict strong").innerText()];
+  expect([["ชนะ!", "แพ้"], ["แพ้", "ชนะ!"], ["เสมอ", "เสมอ"]]).toContainEqual([a, b]);
+});
+
+test("the shop: change it once, merge, and Marin keeps a card", async ({ page }) => {
+  test.setTimeout(60000);
+  await open(page);
+  await solo(page, 1, "ทีมน้ำ");
+  await draft(page);
+  await page.getByRole("button", { name: "พร้อมสู้!" }).click();
+  await page.getByRole("button", { name: "ข้าม" }).click();
+  await page.getByRole("button", { name: /เปลี่ยนร้าน/ }).click();
+  await expect(page.getByRole("button", { name: /เปลี่ยนร้าน/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /แช่แข็ง/ })).toBeDisabled();
+  await buy(page);
+  await page.getByRole("button", { name: /แช่แข็ง/ }).click();
+  await page.locator(".shop .dragonCard:enabled").first().click();
+  await expect(page.locator(".tell")).toContainText("รอบหน้าได้");
+  await page.getByRole("button", { name: "พร้อมสู้!" }).click();
+  await page.getByRole("button", { name: "ข้าม" }).click();
+  await expect(page.locator(".rounds .label")).toContainText("รอบ 3/8");
+});
+
+test("the order of picking is drawn first, and told as it is", async ({ page }) => {
+  await open(page);
+  for (const [w, h, bots] of [[320, 640, 5], [1280, 800, 1]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(url);
+    await solo(page, bots);
+    const roll = page.locator(".roll");
+    await expect(roll).toBeVisible();
+    await expect(roll.getByText(/คุณหยิบคนที่/)).toHaveCount(0); // not given away while they run
+    await expect(roll.getByText(/คุณหยิบคนที่/)).toBeVisible();
+    const place = Number((await roll.locator("strong").innerText()).match(/\d+/)![0]);
+    expect(await roll.locator("li.me").getAttribute("data-place")).toBe(String(place));
+    expect(await page.locator(".turns li").evaluateAll((l) => l.findIndex((e) => (e as HTMLElement).title === "คุณ"))).toBe(place - 1);
+    const box = (await roll.locator("section").boundingBox())!;
+    expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h).toBe(true);
+    await expect(page.locator(".turns .past")).toHaveCount(0); // nobody picks meanwhile
+    await expect(roll).toHaveCount(0);
+    expect(Number(await page.locator(".say time").innerText())).toBeGreaterThanOrEqual(29); // a whole turn is left
+    await page.getByRole("button", { name: "ออก", exact: true }).click();
+    await page.getByRole("button", { name: "ออกจากเกม" }).click();
+  }
+});
+
+test("going up a step is shown", async ({ page }) => {
+  await open(page);
+  await solo(page, 1);
+  await draft(page);
+  const [a] = await grips(page),
+    grip = page.locator(`.grip[data-id="${a}"]`);
+  await page.getByRole("button", { name: /เร่งโต/ }).click();
+  await grip.click();
+  await expect(page.locator(".rise")).toBeVisible();
+  await expect(grip).toHaveAccessibleName(/2 ดาว|วัยรุ่น/);
+  await expect(page.locator(".rise")).toHaveCount(0);
+});
+
+test("the first page greets with different teams, and shows the one chosen", async ({ page }) => {
+  await open(page);
+  const chosen = () => page.locator('.hero[aria-pressed="true"]').getAttribute("aria-label");
+  const seen = new Set([await chosen()]);
+  for (let i = 0; i < 9; i++) {
+    await page.reload();
+    seen.add(await chosen());
+  }
+  expect(seen.size).toBeGreaterThan(1);
+  await page.getByRole("button", { name: "ทีมมืด", exact: true }).click();
+  await expect(page.locator(".about")).toContainText("ทีมมืด");
+  await expect(page.locator(".stage .mage")).toHaveAttribute("src", /dark-mage/);
+});
+
+test("the guide opens on the first visit only", async ({ page }) => {
+  await page.goto(url);
+  await expect(page.getByRole("dialog", { name: "วิธีเล่น" })).toBeVisible();
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "ถัดไป" }).click();
+  await page.getByRole("button", { name: "เข้าใจแล้ว" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "เล่นกับบอทเลย" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

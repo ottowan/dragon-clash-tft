@@ -1,0 +1,147 @@
+"""Makes the big pictures of the game from art we already have, and paints the backdrops: python make.py
+Dragons are cut from dragon-sweeper/art/source, mages come from magic-sweeper. Needs Pillow, numpy and opencv."""
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE.parent / "frontend" / "public"
+ROOT = HERE.parent.parent
+sys.path.insert(0, str(ROOT / "dragon-sweeper" / "art"))
+from paint import key  # noqa: E402
+
+# Where each mage's face is, in shares of the picture.
+HEAD = {"fire": (0.47, 0.31), "water": (0.49, 0.27), "earth": (0.50, 0.25), "wind": (0.46, 0.31), "light": (0.43, 0.32), "dark": (0.54, 0.31)}
+KINDS = ["fire", "water", "earth", "wind", "light", "dark"]
+
+
+def dragons():
+    for k in KINDS:
+        im = Image.open(ROOT / f"dragon-sweeper/art/source/{k}-adult-moods.jpeg").convert("RGB")
+        a = key(im)
+        h, w = a.shape[:2]
+        _, lab, st, cen = cv2.connectedComponentsWithStats((a[..., 3] > 40).astype(np.uint8), connectivity=8)
+        first = min((i for i in range(1, len(st)) if st[i][4] > 20000), key=lambda i: cen[i][0] / w + 4 * (cen[i][1] > h / 2))
+        x, y, bw, bh = st[first][:4]
+        keep = np.zeros(len(st), np.uint8)
+        for i in range(1, len(st)):  # with the sparks around it
+            keep[i] = i == first or (st[i][4] > 12 and st[i][4] < 9000 and x - 20 < cen[i][0] < x + bw + 6 and y - 20 < cen[i][1] < y + bh + 10)
+        a[..., 3] = np.where(cv2.dilate(keep[lab], np.ones((5, 5))) > 0, a[..., 3], 0)
+        p = 12
+        c = Image.fromarray(a[max(0, y - p) : y + bh + p, max(0, x - p) : x + bw + p])
+        c.save(OUT / "splash" / f"{k}-dragon.webp", quality=88, method=6)
+        print(k, c.size)
+
+
+def mages():
+    for k in KINDS:
+        im = Image.open(ROOT / f"magic-sweeper/frontend/public/heroes/{k}.webp").convert("RGBA")
+        im.save(OUT / "splash" / f"{k}-mage.webp", quality=88, method=6)
+        x, y = HEAD[k]
+        x, y, w, h = x * im.width, y * im.height, 400, 520
+        im.crop((round(x - w / 2), round(y - 215), round(x + w / 2), round(y - 215 + h))).resize((240, 312), Image.LANCZOS).save(OUT / "splash" / f"{k}-card.webp", quality=86, method=6)
+
+
+R = np.random.default_rng(11)
+
+
+def noise(h, w, power=2.0, sx=1.0):
+    """Cloudy noise from 0 to 1."""
+    fy, fx = np.fft.fftfreq(h)[:, None] * h, np.fft.rfftfreq(w)[None] * w * sx
+    f = np.hypot(fx, fy)
+    f[0, 0] = 1
+    n = np.fft.irfft2(np.fft.rfft2(R.standard_normal((h, w))) / f ** (power / 2 + 0.5), (h, w))
+    lo, hi = np.percentile(n, [1, 99])
+    return np.clip((n - lo) / (hi - lo), 0, 1)
+
+
+def mix(a, b, t):
+    return a + (np.asarray(b, float) - a) * t[..., None]
+
+
+def ridge(w, rough, seed):
+    r = np.random.default_rng(seed)
+    x, y = np.arange(w) / w, np.zeros(w)
+    amp, f = 1.0, 2.2
+    for _ in range(9):
+        p = np.interp(x * f, np.arange(int(f) + 3), r.random(int(f) + 3))
+        y += amp * (1 - np.abs(2 * p - 1))
+        amp *= rough
+        f *= 2.03
+    return (y - y.min()) / (y.max() - y.min())
+
+
+def scene():
+    """A valley of dark peaks under a great light; grey-violet, so that the page can tint it."""
+    H, W = 1080, 1920
+    Y, X = np.mgrid[0:H, 0:W].astype(float)
+    y, x = Y / H, (X - W / 2) / H
+    d = np.hypot(x, (y - 0.40) * 1.05)
+    sky = mix(np.zeros((H, W, 3)) + [16, 17, 34], [54, 56, 92], np.clip(y * 1.5, 0, 1))
+    c = noise(H, W, 3.1, 0.45)
+    c2 = noise(H, W, 2.8, 0.5)
+    lit = np.clip(c - np.roll(c, (9, 0), (0, 1)), -0.05, 0.05) * 10  # clouds are lit from the middle
+    glow = np.exp(-((d / 0.34) ** 2)) + 0.45 * np.exp(-d / 0.45)
+    im = mix(sky, [150, 152, 205], np.clip(glow * 0.75, 0, 1))
+    im = mix(im, [214, 214, 246], np.clip((c - 0.45) * 1.6, 0, 1) * np.clip(glow * 0.8 + 0.08, 0, 1))
+    im = mix(im, [12, 12, 28], np.clip((c2 - 0.5) * 1.8, 0, 0.75) * np.clip(d * 1.1, 0, 1))
+    im += (lit * 40 * np.clip(glow + 0.25, 0, 1))[..., None]
+    stars = (R.random((H, W)) > 0.99965) * np.clip(1 - y * 1.9, 0, 1) * np.clip(d - 0.25, 0, 1)
+    im += (cv2.GaussianBlur(stars, (0, 0), 1.0) * 1500)[..., None]
+    rock = noise(H, W, 1.9)
+    slope = np.clip((rock - np.roll(rock, (4, 6), (0, 1))) * 5, -1, 1)
+    for base, tall, rough, seed, body, haze in [(0.60, 0.26, 0.5, 3, [70, 72, 116], 0.75), (0.72, 0.28, 0.52, 8, [44, 45, 80], 0.6), (0.86, 0.30, 0.5, 21, [24, 24, 48], 0.42)]:
+        side = np.abs(np.arange(W) / W - 0.5) * 2
+        top = base - tall * ridge(W, rough, seed) * (0.28 + 0.9 * side**1.3)
+        depth = y - top[None]
+        m = np.clip(depth * H / 1.5, 0, 1)
+        face = np.zeros((H, W, 3)) + body
+        toward = np.sign(-x)  # the faces turned to the middle catch the light
+        edge = np.gradient(cv2.GaussianBlur(top[None].astype(np.float32), (0, 0), 5)[0]) * W
+        shade = np.clip(edge[None] * toward * -0.10, -0.6, 0.9) * np.exp(-depth / 0.12) + slope * 0.35
+        face += (shade * 26)[..., None]
+        face = mix(face, [150, 152, 205], np.clip(np.exp(-np.abs(depth) / 0.006) * np.exp(-np.abs(x) / 0.7) * 0.7, 0, 1))
+        fog = np.clip((y - base + 0.17) / 0.2, 0, 1) * haze * (0.6 + 0.6 * c) * np.exp(-np.abs(x) / 1.1)
+        im = mix(im, face, m)
+        im = mix(im, [128, 130, 184], np.clip(fog, 0, 0.85))
+    im = mix(im, [9, 9, 22], np.clip((y - 0.72) / 0.26, 0, 1) ** 1.2 * 0.93)
+    im = mix(im, [6, 6, 18], np.clip(np.hypot(x / 0.98, (y - 0.45) / 0.72) - 0.62, 0, 1) * 1.1 * 0.8)
+    im += (R.random((H, W)) - 0.5)[..., None] * 5
+    Image.fromarray(np.clip(im, 0, 255).astype(np.uint8)).save(OUT / "splash" / "valley.webp", quality=84, method=6)
+
+
+def floor():
+    """Worn flagstones, seen from above and pressed flat like the board."""
+    N = 1200
+    pts = R.random((300, 2)) * N
+    Y, X = np.mgrid[0:N, 0:N].astype(np.float32)
+    wob = (noise(N, N, 2.2) - 0.5) * 46
+    a = np.full((N, N), 1e9, np.float32)
+    b = a.copy()
+    who = np.zeros((N, N), int)
+    for i, (px, py) in enumerate(pts):
+        e = np.hypot(X + wob - px, Y + wob.T - py)
+        near = e < a
+        b = np.where(near, a, np.minimum(b, e))
+        a = np.where(near, e, a)
+        who = np.where(near, i, who)
+    gap = b - a
+    grain, big = noise(N, N, 0.9), noise(N, N, 2.4)
+    tone = R.random(len(pts))[who]
+    v = 104 + tone * 26 + (grain - 0.5) * 46 + (big - 0.5) * 36
+    rim = np.clip(1 - gap / 9, 0, 1)
+    g = cv2.GaussianBlur(gap, (0, 0), 1.5)
+    v += np.clip((g - np.roll(g, (3, 3), (0, 1))), -4, 4) * 5 * (gap < 24)  # bevelled edges
+    v = v * (1 - 0.72 * rim)
+    im = np.stack([v * 0.96, v * 0.94, v * 1.06], -1)
+    im = cv2.resize(np.clip(im, 0, 255).astype(np.uint8), (1200, 760), interpolation=cv2.INTER_AREA)
+    Image.fromarray(im).save(OUT / "splash" / "floor.webp", quality=80, method=6)
+
+
+if __name__ == "__main__":
+    (OUT / "splash").mkdir(exist_ok=True)
+    for f in [dragons, mages, scene, floor] if len(sys.argv) < 2 else [globals()[n] for n in sys.argv[1:]]:
+        f()

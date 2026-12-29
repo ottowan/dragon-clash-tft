@@ -1,0 +1,35 @@
+export type Dragon = { ID: number; Kind: number; Age: number; At: number; HP: number; Pow: number };
+export type Offer = { Kind: number; Age: number; HP: number; Pow: number; By: number };
+export type Player = { Hero: number; Stars: number; Uses: number; Armed: boolean; Team: Dragon[]; Shop: Offer[]; Left: number; Rerolls: number; Help: boolean; Frozen: Dragon | null };
+export type Pair = [number, number];
+export type Actor = { Side: number; Kind: number; Age: number; Cell: number; HP: number; Shield: number; Daze: number };
+/** tick, what, who, whom, number, extra: see Film in fight.go */
+export type Event = [number, number, number, number, number, number];
+export type Battle = { Seats: Pair; Shadow: boolean; Actors: Actor[]; Log: Event[]; Winner: number; Stars: Pair; Long: number };
+export type Game = {
+  Players: Player[];
+  Round: number;
+  Rounds: number;
+  Prize: number;
+  Cap: number;
+  Phase: "draft" | "plan" | "peek" | "fight" | "over";
+  Table: Offer[];
+  Order: number[];
+  At: number;
+  Turn: number;
+  Foe: number[];
+  Battles: Battle[];
+  Casts: { Seat: number; Target: number }[];
+  Moved: boolean;
+  Done: boolean[];
+  Winners: number[];
+  PhaseID: number;
+  Deadline: number;
+  Ready: number;
+  Start: number;
+  Pace: number;
+};
+export type Seat = { Name: string; Avatar: number; Ready: boolean; Connected: boolean; Bot: boolean };
+export type Room = { Code: string; Pace: number; Seats: Seat[]; Host: number; Me: number; Now: number; Game?: Game };
+export type Emote = { Seat: number; Kind: string; id: number };
+export type Send = (type: string, extra?: object) => void;
