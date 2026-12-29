@@ -13,19 +13,30 @@ export const CELLS = 2 * SLOTS;
 export const BENCH = 5;
 /** Same order as on the server: a dragon of each element, then the mages. */
 export const kinds = [
-  { name: "ไฟ", reach: 2, does: "เผาต่อเนื่อง 3 วินาที" },
-  { name: "น้ำ", reach: 3, does: "ทำให้เป้าหมายตีช้าลง" },
-  { name: "ดิน", reach: 1, does: "หนังหนา เจ็บน้อยลง 20%" },
-  { name: "ลม", reach: 1, does: "โดดไปหลังศัตรู หายตัว 1.5 วิ" },
-  { name: "แสง", reach: 3, does: "ตีไปฮีลเพื่อนที่เจ็บสุดไป" },
-  { name: "มืด", reach: 2, does: "ดูดเลือดจากที่ตีได้" },
-  { name: heroes[0].name, reach: 1, does: "ตอนล้มระเบิดใส่ศัตรูรอบตัว" },
-  { name: heroes[1].name, reach: 1, does: "ตีครบทุก 3 ครั้ง ดันศัตรูถอย" },
-  { name: heroes[2].name, reach: 1, does: "โล่ดึงตัวที่โดนตีให้หันมาตีตัวเอง" },
-  { name: heroes[3].name, reach: 1, does: "ดาบคู่ ฟัน 2 ตัว หรือตัวเดียว 2 ครั้ง" },
-  { name: heroes[4].name, reach: 1, does: "เริ่มสู้แล้วให้โล่เพื่อนที่ยืนติดกัน" },
-  { name: heroes[5].name, reach: 1, does: "โดดหาตัวเลือดน้อยสุด หายตัว 1.5 วิ" },
+  { name: "ไฟ", reach: 2, place: "back", role: "hit", does: "เผาต่อเนื่อง 3 วินาที" },
+  { name: "น้ำ", reach: 3, place: "back", role: "aid", does: "ทำให้เป้าหมายตีช้าลง" },
+  { name: "ดิน", reach: 1, place: "front", role: "guard", does: "หนังหนา เจ็บน้อยลง 20%" },
+  { name: "ลม", reach: 1, place: "leap", role: "hit", does: "โดดไปหลังศัตรู หายตัว 1.5 วิ" },
+  { name: "แสง", reach: 3, place: "back", role: "aid", does: "ตีไปฮีลเพื่อนที่เจ็บสุดไป" },
+  { name: "มืด", reach: 2, place: "back", role: "hit", does: "ดูดเลือดจากที่ตีได้" },
+  { name: heroes[0].name, reach: 1, place: "front", role: "hit", does: "ตอนล้มระเบิดใส่ศัตรูรอบตัว" },
+  { name: heroes[1].name, reach: 1, place: "front", role: "aid", does: "ตีครบทุก 3 ครั้ง ดันศัตรูถอย" },
+  { name: heroes[2].name, reach: 1, place: "front", role: "guard", does: "โล่ดึงตัวที่โดนตีให้หันมาตีตัวเอง" },
+  { name: heroes[3].name, reach: 1, place: "front", role: "hit", does: "ดาบคู่ ฟัน 2 ตัว หรือตัวเดียว 2 ครั้ง" },
+  { name: heroes[4].name, reach: 1, place: "front", role: "aid", does: "เริ่มสู้แล้วให้โล่เพื่อนที่ยืนติดกัน" },
+  { name: heroes[5].name, reach: 1, place: "leap", role: "hit", does: "โดดหาตัวเลือดน้อยสุด หายตัว 1.5 วิ" },
 ] as const;
+/** The rainbow dragon that comes after round 4 is no fighter of ours: no element, no grade. */
+export const BOSS = 12;
+export const LAIR = 4;
+export const boss = { name: "มังกรรุ้ง", hp: 1700, cell: SLOTS - 1 - 10, moves: ["เพลิงรุ้ง!", "ลำแสงรุ้ง!", "กระทืบพื้น!"] };
+export const nameOf = (kind: number) => (kind === BOSS ? boss.name : kinds[kind].name);
+export const reachOf = (kind: number) => (kind === BOSS ? 2 : kinds[kind].reach);
+/** The class that gives something the colour of its element. */
+export const tint = (kind: number) => (kind === BOSS ? "rainbow" : heroes[kind % 6].key);
+/** Where a fighter stands best, and what it is there for. */
+export const places = { front: "แถวหน้า", back: "แถวหลัง", leap: "โดดเข้าหลังศัตรู" };
+export const roles = { hit: "โจมตี", guard: "ป้องกัน", aid: "ช่วยทีม" };
 /** What two dragons of one element on the board bring. */
 export const pairs = [
   "มังกรไฟเผาลามไปตัวที่ติดกัน",
@@ -45,7 +56,7 @@ export const counts = (list: { Kind: number }[]) => list.reduce((n, d) => (n[d.K
 export const merges = (team: Dragon[], c: { Kind: number; Age: number }) => c.Age < 3 && team.some((d) => d.Kind === c.Kind && d.Age === c.Age);
 export const full = (team: Dragon[], cap: number) => team.length >= cap + BENCH;
 
-export const [MOVE, HIT, HEAL, BURN, PUSH, HOLD, LIFE, DIE, BOOM, LEAP] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+export const [MOVE, HIT, HEAL, BURN, PUSH, HOLD, LIFE, DIE, BOOM, LEAP, GREAT, BLESS] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 export type Unit = { cell: number; hp: number; shield: number; dead: number; swing: number; walk: number; aim: number; hurt: number; slow: number; root: number; ice: number };
 /** How everyone stands at a moment (in ticks) of a fight. */
 export function scene(b: Battle, tick: number): Unit[] {
@@ -58,7 +69,7 @@ export function scene(b: Battle, tick: number): Unit[] {
     else if (what === LIFE) [u[who].hp, u[who].shield] = [x, extra];
     else if (what === DIE) u[who].dead = t;
     else if (what === HOLD) u[whom][extra === 1 ? "slow" : extra === 2 ? "root" : "ice"] = t + x;
-    else if (what === HIT) {
+    else if (what === HIT || what === GREAT) {
       [u[who].swing, u[who].aim] = [t, whom];
       u[whom].hurt = t;
     }
@@ -76,15 +87,16 @@ export function numbers(b: Battle, tick: number, long: number): Number[] {
     told: Record<number, number> = {}; // when each one was last told that it is weak to the blow
   for (const [t, what, who, whom, x, extra] of b.Log) {
     if (t > tick) break;
-    if (!x || ![HIT, HEAL, BURN, BOOM].includes(what)) continue;
+    if (!x || ![HIT, HEAL, BURN, BOOM, GREAT].includes(what)) continue;
     const unit = what === BURN ? who : whom,
       beat = Math.floor(t / BEAT),
       id = `${unit}.${beat}.${what === HEAL ? "h" : ""}`;
-    const kind = what === HEAL ? "heal" : what === BURN ? "burn" : what === BOOM || extra > 0 ? "strong" : extra < 0 ? "weak" : "";
+    const kind = what === HEAL ? "heal" : what === BURN ? "burn" : what === BOOM || what === GREAT || extra > 0 ? "strong" : extra < 0 ? "weak" : "";
     const n = out.get(id) ?? { id, unit, x: 0, kind, tag: "", side: beat % 2 ? 1 : -1, t };
     n.x += x;
     if (kind === "strong" || (kind === "" && n.kind !== "strong")) n.kind = kind;
     if (what === BOOM) n.tag = "ระเบิด!";
+    else if (what === GREAT) n.tag ||= "ท่าใหญ่!";
     else if (kind === "strong" && !n.tag && t - (told[unit] ?? -99) > 25) [n.tag, told[unit]] = ["ชนะทาง!", t];
     out.set(id, n);
   }
@@ -123,3 +135,5 @@ export const emotes: Record<string, [string, string]> = {
   clap: ["👏", "ปรบมือ"],
   cry: ["😭", "ร้องไห้"],
 };
+/** How much of everyone's health Sol's light heals, in percent. Same as light in rules.go. */
+export const heal = (seats: number, round: number) => (seats >= 5 && round >= 7 ? 12 : 25);

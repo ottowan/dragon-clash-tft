@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState, type PointerEvent, type ReactNode } from "react";
 import { Arena, useTick } from "./Arena";
+import { Beast, portrait } from "./Beast";
 import { Board, mine, sheet, stand, usePhone } from "./Board";
 import { Cast } from "./Cast";
 import { Dragon, preload, Thumb } from "./Dragon";
 import { Bubble } from "./Emotes";
 import { EMBER, heroes, icon, MARIN, NYX, SOL, splash, SYLVAN, ZEPHYR } from "./heroes";
-import { BENCH, counts, fielded, full, grade, hunter, kinds, merges, pairs, prey, range, SLOTS } from "./rules";
+import { BENCH, boss, counts, fielded, full, grade, heal, hunter, kinds, LAIR, merges, pairs, places, prey, range, roles, SLOTS } from "./rules";
+import { Badge, Hand, Sign } from "./Hand";
+import { groupOf, powers, works } from "./powers";
 import { Fighter, Rise, useRisen, type Risen } from "./Rise";
 import { drawing, Roll } from "./Roll";
 import { play } from "./sound";
+import { Tags } from "./Tags";
 import type { Dragon as D, Emote, Game, Offer, Room, Send } from "./types";
 
 type Props = { room: Room; g: Game; offset: number; send: Send; emotes: Emote[]; leave: () => void };
@@ -34,9 +38,10 @@ export default function Play({ room, g, offset, send, emotes, leave }: Props) {
   useEffect(() => {
     if (alarm) play("turn");
   }, [alarm, g.PhaseID]);
-  const foe = g.Foe[me];
+  const foe = g.Foe[me],
+    hunting = g.Phase === "lair" || g.Phase === "hunt" || g.Phase === "loot";
   return (
-    <div className="play" data-phase={g.Phase}>
+    <div className="play" data-phase={hunting ? { lair: "plan", hunt: "fight", loot: "draft" }[g.Phase as "lair"] : g.Phase} data-boss={hunting ? g.Phase : undefined}>
       <header className="versus">
         <span className="who">
           <img className={key(g.Players[me].Hero)} src={splash(g.Players[me].Hero, "card")} alt="" />
@@ -44,23 +49,24 @@ export default function Play({ room, g, offset, send, emotes, leave }: Props) {
         </span>
         <strong>VS</strong>
         <span className="who">
-          <b>{name(foe)}</b>
-          <img className={key(g.Players[foe].Hero)} src={splash(g.Players[foe].Hero, "card")} alt="" />
+          <b>{hunting ? boss.name : name(foe)}</b>
+          {hunting ? <img className="rainbow" src={portrait("stand")} alt="" /> : <img className={key(g.Players[foe].Hero)} src={splash(g.Players[foe].Hero, "card")} alt="" />}
         </span>
       </header>
       <ol className="rounds" aria-label={`รอบ ${g.Round} จาก ${g.Rounds}`}>
-        {Array.from({ length: g.Rounds }, (_, i) => (
-          <li key={i} className={i + 1 === g.Round ? "now" : i + 1 < g.Round ? "past" : ""} />
-        ))}
+        {Array.from({ length: g.Rounds }, (_, i) => [
+          <li key={i} className={i + 1 === g.Round && !hunting ? "now" : i + 1 <= g.Round ? "past" : ""} />,
+          i + 1 === LAIR && <li key="boss" className={"den" + (hunting ? " now" : g.Round > LAIR ? " past" : "")} title="บอส" />,
+        ])}
         <li className="label">
-          รอบ {g.Round}/{g.Rounds} · ชนะได้ ★{g.Prize}
+          {hunting ? "บอส · ไม่ได้ดาว แต่ได้นักสู้" : `รอบ ${g.Round}/${g.Rounds} · ชนะได้ ★${g.Prize}`}
         </li>
       </ol>
       <ul className="ranks">
         {g.Players.map((p, i) => ({ p, i }))
           .sort((a, b) => stars(b.i) - stars(a.i) || a.i - b.i)
           .map(({ p, i }) => (
-            <li key={i} className={(i === me ? "me" : i === foe ? "rival" : "") + (g.Turn === i ? " turn" : "")}>
+            <li key={i} className={(i === me ? "me" : i === foe && !hunting ? "rival" : "") + (g.Turn === i ? " turn" : "")}>
               <button aria-label={`ดูทีมของ ${name(i)}`} aria-expanded={open === i} onClick={() => look(open === i ? -1 : i)}>
                 <img src={icon(p.Hero)} alt="" />
                 <b>
@@ -70,9 +76,16 @@ export default function Play({ room, g, offset, send, emotes, leave }: Props) {
                       <Mini key={d.ID} d={d} />
                     ))}
                   </small>
+                  {p.Powers.length > 0 && (
+                    <span className="badges">
+                      {p.Powers.map((x) => (
+                        <Badge key={x} power={x} />
+                      ))}
+                    </span>
+                  )}
                 </b>
                 <u>★{stars(i)}</u>
-                {g.Phase === "plan" && g.Done[i] && <em aria-label="พร้อมแล้ว">✓</em>}
+                {(g.Phase === "plan" || g.Phase === "power" || g.Phase === "lair" || g.Phase === "loot") && g.Done[i] && <em aria-label="พร้อมแล้ว">✓</em>}
               </button>
               <Bubble emote={emotes.find((e) => e.Seat === i)} />
             </li>
@@ -94,16 +107,28 @@ export default function Play({ room, g, offset, send, emotes, leave }: Props) {
               </li>
             ))}
             {!g.Players[open].Team.length && <li>ยังไม่มีใครในทีม</li>}
+            {g.Players[open].Powers.map((x) => (
+              <li key={"p" + x} className="told">
+                <Badge power={x} />
+                <span>
+                  <b>{powers[x].name}</b> {powers[x].text}
+                </span>
+              </li>
+            ))}
           </ul>
         </section>
       )}
       {rolling && <Roll key={"roll" + g.PhaseID} g={g} me={me} offset={offset} name={name} end={shown} />}
       {g.Phase === "draft" ? (
         <Draft key={g.Round} risen={risen} g={g} me={me} offset={offset} act={act} name={name} />
-      ) : g.Phase === "plan" || g.Phase === "peek" ? (
+      ) : g.Phase === "power" ? (
+        <Choose key={g.Round} g={g} me={me} offset={offset} act={act} />
+      ) : g.Phase === "loot" ? (
+        <Loot risen={risen} g={g} me={me} offset={offset} act={act} />
+      ) : g.Phase === "plan" || g.Phase === "lair" ? (
         <Camp key={g.Round + g.Phase} risen={risen} g={g} me={me} offset={offset} act={act} name={name} />
-      ) : g.Phase === "fight" && fight ? (
-        <Fight key={g.Round} g={g} me={me} offset={offset} act={act} name={name} told={tellAll} />
+      ) : (g.Phase === "fight" || g.Phase === "hunt") && fight ? (
+        <Fight key={g.Round + g.Phase} g={g} me={me} offset={offset} act={act} name={name} told={tellAll} />
       ) : (
         <Over g={g} me={me} host={room.Host === me} name={name} send={send} leave={leave} />
       )}
@@ -151,7 +176,7 @@ function Say({ g, offset, children, mine }: { g: Game; offset: number; children:
 function Card({ o, chosen, off, joins, onClick }: { o: Offer; chosen: boolean; off: boolean; joins: boolean; onClick: () => void }) {
   const k = kinds[o.Kind];
   return (
-    <button className={`dragonCard ${key(o.Kind)} rank${o.Age}` + (o.By >= 0 ? " gone" : "")} aria-pressed={chosen} disabled={off || o.By >= 0} onClick={onClick} aria-label={`${k.name} ${grade(o)} เลือด ${o.HP} พลัง ${o.Pow}${joins ? " รวมร่างได้" : ""}`}>
+    <button className={`dragonCard ${key(o.Kind)} rank${o.Age}` + (o.By >= 0 ? " gone" : "")} aria-pressed={chosen} disabled={off || o.By >= 0} onClick={onClick} aria-label={`${k.name} ${grade(o)} เลือด ${o.HP} พลัง ${o.Pow} ${places[k.place]} ${roles[k.role]}${joins ? " รวมร่างได้" : ""}`}>
       <img className="gem" src={icon(o.Kind % 6)} alt="" />
       {joins && o.By < 0 && <mark>รวมร่าง!</mark>}
       <span className="dragon">
@@ -162,6 +187,7 @@ function Card({ o, chosen, off, joins, onClick }: { o: Offer; chosen: boolean; o
         {k.name}
         <span> · {grade(o)}</span>
       </b>
+      <Tags kind={o.Kind} />
       <small>
         ❤{o.HP} ✦{o.Pow}
       </small>
@@ -179,7 +205,7 @@ function About({ d, children }: { d?: { Kind: number; Age: number; HP: number; P
         <b>
           {kinds[d.Kind].name} {grade(d)}
         </b>{" "}
-        ❤{d.HP} ✦{d.Pow} · {range(d.Kind)} · {kinds[d.Kind].does}
+        <Tags kind={d.Kind} full /> ❤{d.HP} ✦{d.Pow} · {range(d.Kind)} · {kinds[d.Kind].does}
         <span className="edges">
           ชนะ <img src={icon(prey[e])} alt={heroes[prey[e]].element} /> แพ้ <img src={icon(hunter(e))} alt={heroes[hunter(e)].element} />
         </span>
@@ -244,6 +270,92 @@ function Draft({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me:
   );
 }
 
+/** What the boss leaves behind: one fighter, out of more and better ones the harder it was hit. */
+function Loot({ risen, g, me, offset, act }: { risen: Risen; g: Game; me: number; offset: number; act: Act }) {
+  const [sel, choose] = useState(-1),
+    [drop, letGo] = useState(-1);
+  const p = g.Players[me],
+    share = g.Battles.find((b) => b.Seats[0] === me)?.Share ?? 0,
+    waiting = !p.Left,
+    pick = p.Shop.length === 1 ? 0 : sel,
+    o = p.Shop[pick]?.By === -1 && !waiting ? p.Shop[pick] : undefined,
+    stuck = !!o && full(p.Team, g.Cap) && !merges(p.Team, o);
+  return (
+    <>
+      <section className="market spoils" aria-label="รางวัลจากบอส">
+        <header>
+          <Beast pose={share === 100 ? "down" : "stand"} />
+          <h2>{share === 100 ? "ล้มบอสได้!" : `ตีบอสไป ${share}%`}</h2>
+          <p>{p.Shop.length > 1 ? `เลือกนักสู้ 1 จาก ${p.Shop.length} ตัว` : "ได้นักสู้ 1 ตัว"}</p>
+        </header>
+        <div className="cards" style={{ "--n": p.Shop.length } as React.CSSProperties}>
+          {p.Shop.map((x, i) => (
+            <Card key={i} o={x} chosen={pick === i} off={waiting} joins={merges(p.Team, x)} onClick={() => choose(i)} />
+          ))}
+        </div>
+      </section>
+      <section className="dock">
+        <Say g={g} offset={offset} mine={!waiting}>
+          {waiting ? "รับแล้ว รอคนอื่น" : stuck ? "ที่เต็ม เลือกตัวที่จะปล่อยก่อน" : "เลือกรางวัล"}
+        </Say>
+        <About d={o}>{!o && "แตะการ์ดเพื่อดูว่าทำอะไรได้"}</About>
+        <div className="owned" aria-label="ทีมของเรา">
+          {p.Team.map((d) => (
+            <button key={d.ID} aria-pressed={drop === d.ID} disabled={!stuck} onClick={() => letGo(d.ID)} aria-label={`${kinds[d.Kind].name} ${grade(d)}`}>
+              <Mini d={d} />
+              {risen[d.ID] && <Rise d={d} />}
+            </button>
+          ))}
+        </div>
+        <div className="deeds">
+          {stuck ? (
+            <button className="go" disabled={!p.Team.some((d) => d.ID === drop)} onClick={() => (act("free", { Index: drop }), play("free"))}>
+              ปล่อยตัวนี้
+            </button>
+          ) : (
+            <button className="go" disabled={!o} onClick={() => (act("pick", { Index: pick }), play("grow"))}>
+              {waiting ? "รอคนอื่น…" : "เอาตัวนี้"}
+            </button>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** Before rounds 3 and 6: one power card of three, for the rest of the game. */
+function Choose({ g, me, offset, act }: { g: Game; me: number; offset: number; act: Act }) {
+  const p = g.Players[me],
+    [sel, choose] = useState(-1),
+    waiting = !p.Hand.length;
+  return (
+    <>
+      <Hand hand={p.Hand} taken={p.Powers.at(-1)} chosen={waiting ? 0 : sel} choose={(i) => (choose(i), play("tap"))} />
+      <section className="dock">
+        <Say g={g} offset={offset} mine={!waiting}>
+          {waiting ? "เลือกแล้ว รอคนอื่น" : "มีผลไปจนจบเกม"}
+        </Say>
+        <div className="owned" aria-label="ทีมของเรา">
+          {p.Team.map((d) => (
+            <span key={d.ID}>
+              <Mini d={d} />
+            </span>
+          ))}
+        </div>
+        <div className="deeds">
+          <button className="magic deal" disabled={waiting || !p.Swaps} onClick={() => (act("swap"), choose(-1))}>
+            เปลี่ยนการ์ด
+            <small>เหลือ {p.Swaps} ครั้งทั้งเกม</small>
+          </button>
+          <button className="go" disabled={waiting || sel < 0} onClick={() => (act("power", { Index: sel }), play("grow"))}>
+            {waiting ? "รอคนอื่น…" : "เอาใบนี้"}
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}
+
 type Drag = { id: number; x: number; y: number; dx: number; dy: number };
 /** The place under a finger: a cell, a bench seat or the way out. */
 const under = (x: number, y: number) => (document.elementsFromPoint(x, y).find((e) => (e as HTMLElement).dataset?.to) as HTMLElement | undefined)?.dataset.to;
@@ -262,9 +374,8 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     [over, hover] = useState<string>(),
     [note, tell] = useState(""),
     [guess, setGuess] = useState<{ was: string; team: D[] }>();
-  const peek = g.Phase === "peek",
-    seer = peek && p.Hero === SOL && p.Armed;
-  const busy = g.Done[me] || (peek && (!seer || g.Moved));
+  const lair = g.Phase === "lair",
+    busy = g.Done[me];
   const was = JSON.stringify(p.Team),
     team = guess?.was === was ? guess.team : p.Team;
   useEffect(() => {
@@ -287,7 +398,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     const d = team.find((x) => x.ID === id);
     if (!d || busy) return;
     if (where === "free") {
-      if (peek) return;
+      if (lair) return;
       if (team.length < 2) return tell("ต้องมีนักสู้อย่างน้อย 1 ตัว");
       act("free", { Index: id });
       play("free");
@@ -296,7 +407,6 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     const to = +where,
       other = team.find((x) => x.At === to);
     if (to === d.At) return;
-    if (peek && (to >= SLOTS || d.At >= SLOTS)) return tell("ตอนนี้ย้ายได้เฉพาะในสนาม");
     if (!other && to < SLOTS && d.At >= SLOTS && onField >= g.Cap) return tell(`รอบนี้ลงสนามได้ ${g.Cap} ตัว ลากไปทับตัวอื่นเพื่อสลับแทน`);
     setGuess({ was, team: team.map((x) => (x === d ? { ...x, At: to } : x === other ? { ...x, At: d.At } : x)) });
     act("move", { Index: id, To: to });
@@ -359,19 +469,13 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     choose(-1);
   }
   const castable =
-    !peek && !busy && p.Uses > 0 && !p.Armed && (p.Hero === EMBER ? team.some((d) => d.Age === 1) : p.Hero === MARIN ? p.Left === 0 && p.Shop.some((o) => o.By < 0) && g.Round < g.Rounds : p.Hero === ZEPHYR ? p.Left > 0 : [SYLVAN, SOL, NYX].includes(p.Hero as never));
+    !lair && !busy && p.Uses > 0 && !p.Armed && (p.Hero === EMBER ? team.some((d) => d.Age === 1) : p.Hero === MARIN ? p.Left === 0 && p.Shop.some((o) => o.By < 0) && g.Round < g.Rounds : p.Hero === ZEPHYR ? p.Left > 0 : [SYLVAN, SOL, NYX].includes(p.Hero as never));
   const stuck = !!offer && crowded && !merges(team, offer);
-  const stocked = p.Shop.length > 0 && !g.Done[me] && !peek && (p.Left > 0 || (aim && p.Hero === MARIN)),
+  const stocked = p.Shop.length > 0 && !g.Done[me] && !lair && (p.Left > 0 || (aim && p.Hero === MARIN)),
     shown = stocked && open;
   const what = note
     ? note
-    : peek
-      ? seer
-        ? g.Moved
-          ? "ย้ายแล้ว พร้อมสู้ได้เลย"
-          : "เห็นคู่ต่อสู้แล้ว ย้ายได้ 1 ครั้ง"
-        : `${name(g.Players.findIndex((x) => x.Hero === SOL))} กำลังส่องแผน`
-      : g.Done[me]
+    : g.Done[me]
         ? "พร้อมแล้ว รอคนอื่น"
         : aim
           ? p.Hero === EMBER
@@ -381,12 +485,14 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
             ? stuck
               ? "ที่เต็ม ปิดร้านแล้วลาก 1 ตัวไปที่ปล่อย"
               : `เลือกนักสู้จากร้าน ${p.Left} ตัว`
-            : "ลากวางจัดทีม แล้วกดพร้อมสู้";
+            : lair
+              ? "จัดตำแหน่งสู้บอส แล้วกดพร้อมสู้"
+              : "ลากวางจัดทีม แล้วกดพร้อมสู้";
   const sum = counts(fielded(team)),
     elements = sum.map((n, e) => ({ n, e })).filter((x) => x.n).sort((a, b) => b.n - a.n);
   return (
     <>
-      <ul className="pairs" aria-label="โบนัสคู่ธาตุ">
+      <ul className="pairs" aria-label="โบนัสคู่ธาตุและการ์ดพลัง">
         {elements.map(({ n, e }) => (
           <li key={e} className={heroes[e].key + (n > 1 ? "" : " off")}>
             <i>
@@ -400,6 +506,17 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
             </p>
           </li>
         ))}
+        {p.Powers.map((x) => (
+          <li key={"p" + x} className={"gift " + groupOf(x).key + (works(x, fielded(team), p.Hero) ? "" : " off")} title={powers[x].text}>
+            <i>
+              <Sign power={x} />
+            </i>
+            <p>
+              <b>{powers[x].name}</b>
+              {powers[x].text}
+            </p>
+          </li>
+        ))}
       </ul>
       <div className={"field" + (free ? " free" : "")} onClick={(e) => sel >= 0 && !moving && (e.target as HTMLElement).dataset?.to && move(sel, (e.target as HTMLElement).dataset.to!)}>
         <Board
@@ -408,22 +525,25 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
           look={(c) => {
             const d = team.find((x) => mine(x.At) === c);
             if (c >= SLOTS) return (d ? "ours" : "") + (free ? " open" : "") + (over === String(c - SLOTS) ? " aimed" : "");
-            return seer && foe.Team.some((x) => x.At >= 0 && x.At < SLOTS && SLOTS - 1 - x.At === c) ? "theirs" : "";
+            return "";
           }}
         >
-          {seer ? (
-            foe.Team.filter((d) => d.At >= 0 && d.At < SLOTS).map((d) => {
-              const s = spot(SLOTS - 1 - d.At);
-              return (
-                <div key={"f" + d.ID} className={`unit foe ${key(d.Kind)}`} style={{ ...stand(s, height, d.Age), zIndex: 10 + Math.round(s.y) }}>
-                  <i className="aura" />
-                  <span className="body flip">
-                    <Dragon kind={d.Kind} age={d.Age} />
-                  </span>
-                  <Life d={d} />
-                </div>
-              );
-            })
+          {lair ? (
+            <>
+              <div className="unit foe boss rainbow" style={{ ...stand(spot(boss.cell), height, 3), zIndex: 9 }}>
+                <i className="aura" />
+                <span className="body">
+                  <Beast />
+                </span>
+              </div>
+              <div className="bossLife">
+                <b>{boss.name}</b>
+                <span>
+                  <i style={{ width: "100%" }} />
+                  <u>{boss.hp}</u>
+                </span>
+              </div>
+            </>
           ) : (
             <div className="scout">
               <b>คู่ต่อสู้: {name(g.Foe[me])}</b>
@@ -473,7 +593,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
             </b>
             ในสนาม
           </span>
-          {!peek && (
+          {!lair && (
             <div className={"seat out" + (free ? " open" : "") + (over === "free" ? " aimed" : "")} data-to="free">
               ปล่อย
             </div>
@@ -523,12 +643,12 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
         <Say g={g} offset={offset} mine={!busy}>
           {what}
         </Say>
-        {!shown && <About d={chosen}>{chosen ? undefined : p.Frozen ? `❄️ รอบหน้าได้ ${kinds[p.Frozen.Kind].name} ${grade(p.Frozen)} ฟรี` : "ลากไปวาง หรือแตะตัวแล้วแตะช่อง"}</About>}
+        {!shown && <About d={chosen}>{chosen ? undefined : lair ? "ล้มมันได้ เลือก 1 จาก 3 ใบ มีขั้น 2 ให้ใบหนึ่ง ท่าใหญ่ทุก 5 วินาที: ไฟลามคนข้างๆ · ยิงตัวไกลสุด · กระทืบแรง 2 เท่า" : p.Frozen ? `❄️ รอบหน้าได้ ${kinds[p.Frozen.Kind].name} ${grade(p.Frozen)} ฟรี` : "ลากไปวาง หรือแตะตัวแล้วแตะช่อง"}</About>}
         <div className="deeds">
-          {!peek && (
+          {!lair && (
             <button className="magic" disabled={!castable} aria-pressed={aim || p.Armed} onClick={skill} title={hero.text}>
               {aim ? "ยกเลิก" : hero.skill}
-              <small>{p.Armed ? "ใช้รอบนี้แล้ว" : `เหลือ ${p.Uses} ครั้ง`}</small>
+              <small>{(p.Hero === SOL ? `ฮีล ${heal(g.Players.length, g.Round)}% · ` : "") + (p.Armed ? "ใช้รอบนี้แล้ว" : `เหลือ ${p.Uses} ครั้ง`)}</small>
             </button>
           )}
           {stocked && !aim ? (
@@ -536,7 +656,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
               {shown ? "ดูสนาม" : "เปิดร้าน"}
             </button>
           ) : (
-            <button className="go" disabled={g.Done[me] || p.Left > 0 || (peek && !seer)} onClick={() => act("done")}>
+            <button className="go" disabled={g.Done[me] || p.Left > 0} onClick={() => act("done")}>
               {g.Done[me] ? "รอคนอื่น…" : "พร้อมสู้!"}
             </button>
           )}
@@ -561,6 +681,7 @@ function Fight({ g, me, offset, act, name, told }: { g: Game; me: number; offset
   const tick = useTick(g.Start, offset, end),
     over = tick >= end;
   const side = b.Seats[0] === me ? 0 : 1,
+    hunt = g.Phase === "hunt",
     won = b.Winner === side,
     even = b.Winner < 0;
   useEffect(() => {
@@ -575,14 +696,14 @@ function Fight({ g, me, offset, act, name, told }: { g: Game; me: number; offset
         {tick < 0 && tick > -12 && <strong className="shout">สู้!</strong>}
         {over && (
           <div className={"verdict " + (won ? "won" : even ? "" : "lost")} role="status">
-            <strong>{won ? "ชนะ!" : even ? "เสมอ" : "แพ้"}</strong>
-            <span>ได้ ★{b.Stars[side]}</span>
-            {b.Shadow && <small>รอบนี้สู้กับเงาของ {name(b.Seats[1])}</small>}
+            <strong>{hunt ? (won ? "ล้มบอสได้!" : "บอสยังอยู่") : won ? "ชนะ!" : even ? "เสมอ" : "แพ้"}</strong>
+            <span>{hunt ? (won ? "ได้เลือกตัวขั้น 2" : `ตีไป ${b.Share}% ของเลือด`) : `ได้ ★${b.Stars[side]}`}</span>
+            {b.Shadow && !hunt && <small>รอบนี้สู้กับเงาของ {name(b.Seats[1])}</small>}
             <ul>
               {g.Battles.filter((x) => x !== b).map((x, i) => (
                 <li key={i}>
-                  {name(x.Seats[0])} {x.Winner === 0 ? "ชนะ" : x.Winner === 1 ? "แพ้" : "เสมอ"} {name(x.Seats[1])}
-                  {x.Shadow && " (เงา)"}
+                  {hunt ? `${name(x.Seats[0])} ${x.Winner === 0 ? "ล้มได้" : `ตีไป ${x.Share}%`}` : <>{name(x.Seats[0])} {x.Winner === 0 ? "ชนะ" : x.Winner === 1 ? "แพ้" : "เสมอ"} {name(x.Seats[1])}
+                  {x.Shadow && " (เงา)"}</>}
                 </li>
               ))}
             </ul>
@@ -592,7 +713,7 @@ function Fight({ g, me, offset, act, name, told }: { g: Game; me: number; offset
       <section className="dock">
         <div className="deeds">
           <button className={over ? "go" : "magic"} disabled={g.Done[me]} onClick={() => act("done")}>
-            {g.Done[me] ? "รอคนอื่น…" : !over ? "ข้าม" : g.Round === g.Rounds ? "ดูผลรวม" : "รอบต่อไป"}
+            {g.Done[me] ? "รอคนอื่น…" : !over ? "ข้าม" : hunt ? "รับรางวัล" : g.Round === g.Rounds ? "ดูผลรวม" : "รอบต่อไป"}
           </button>
         </div>
       </section>

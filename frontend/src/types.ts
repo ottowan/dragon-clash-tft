@@ -1,18 +1,18 @@
 export type Dragon = { ID: number; Kind: number; Age: number; At: number; HP: number; Pow: number };
 export type Offer = { Kind: number; Age: number; HP: number; Pow: number; By: number };
-export type Player = { Hero: number; Stars: number; Uses: number; Armed: boolean; Team: Dragon[]; Shop: Offer[]; Left: number; Rerolls: number; Help: boolean; Frozen: Dragon | null };
+export type Player = { Hero: number; Stars: number; Uses: number; Armed: boolean; Team: Dragon[]; Shop: Offer[]; Left: number; Rerolls: number; Help: boolean; Frozen: Dragon | null; Powers: number[]; Hand: number[]; Swaps: number };
 export type Pair = [number, number];
 export type Actor = { Side: number; Kind: number; Age: number; Cell: number; HP: number; Shield: number; Daze: number };
 /** tick, what, who, whom, number, extra: see Film in fight.go */
 export type Event = [number, number, number, number, number, number];
-export type Battle = { Seats: Pair; Shadow: boolean; Actors: Actor[]; Log: Event[]; Winner: number; Stars: Pair; Long: number };
+export type Battle = { Seats: Pair; Shadow: boolean; Actors: Actor[]; Log: Event[]; Winner: number; Stars: Pair; Long: number; Share: number };
 export type Game = {
   Players: Player[];
   Round: number;
   Rounds: number;
   Prize: number;
   Cap: number;
-  Phase: "draft" | "plan" | "peek" | "fight" | "over";
+  Phase: "draft" | "power" | "plan" | "fight" | "lair" | "hunt" | "loot" | "over";
   Table: Offer[];
   Order: number[];
   At: number;
@@ -20,7 +20,6 @@ export type Game = {
   Foe: number[];
   Battles: Battle[];
   Casts: { Seat: number; Target: number }[];
-  Moved: boolean;
   Done: boolean[];
   Winners: number[];
   PhaseID: number;

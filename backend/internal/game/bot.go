@@ -32,14 +32,17 @@ func (p *Player) cards() (c []Card) {
 }
 
 // field chooses who fights (as bits), and what the whole roster is worth.
-func field(t []Card, n, hero int) (int, float64) {
+func (p *Player) field(t []Card, n int) (int, float64) {
 	best, top := 0, -1.0
 	k := min(n, len(t))
 	all := 0.0
 	val := func(d Card) float64 {
 		v := worth[d.Age]
-		if d.Kind%6 == hero {
+		if d.Kind%6 == p.Hero {
 			v *= 1.08
+			if p.has(Blood) {
+				v *= 1.06
+			}
 		}
 		return v
 	}
@@ -59,10 +62,18 @@ func field(t []Card, n, hero int) (int, float64) {
 		if c != k {
 			continue
 		}
+		colours := 0
 		for _, x := range e {
+			colours += min(x, 1)
 			if x > 1 {
 				v += 0.5
+				if p.has(Bond) {
+					v += 0.25
+				}
 			}
+		}
+		if colours > 3 && p.has(Rainbow) {
+			v *= 1.1
 		}
 		if v > top {
 			best, top = m, v
@@ -75,7 +86,7 @@ func (p *Player) worst(n int) int {
 	w, top := 0, -1.0
 	c := p.cards()
 	for i := range c {
-		if _, v := field(slices.Delete(slices.Clone(c), i, i+1), n, p.Hero); v > top {
+		if _, v := p.field(slices.Delete(slices.Clone(c), i, i+1), n); v > top {
 			w, top = i, v
 		}
 	}
@@ -83,8 +94,8 @@ func (p *Player) worst(n int) int {
 }
 
 func (p *Player) gain(c Card, n int) float64 {
-	_, a := field(p.cards(), n, p.Hero)
-	_, b := field(merge(append(p.cards(), c)), n, p.Hero)
+	_, a := p.field(p.cards(), n)
+	_, b := p.field(merge(append(p.cards(), c)), n)
 	return b - a
 }
 
@@ -139,12 +150,12 @@ func (b Bot) Plan(g *Game, seat int) {
 		switch p.Hero {
 		case Ember:
 			id, top := -1, 0.0
-			_, now := field(p.cards(), n, p.Hero)
+			_, now := p.field(p.cards(), n)
 			for i, d := range p.Team {
 				if d.Age == 1 {
 					c := p.cards()
 					c[i].Age++
-					if _, v := field(merge(c), n, p.Hero); v-now > top {
+					if _, v := p.field(merge(c), n); v-now > top {
 						id, top = d.ID, v-now
 					}
 				}
@@ -174,30 +185,29 @@ func (b Bot) Plan(g *Game, seat int) {
 // stand lines the team up against guesses of how the rival may stand.
 func (b Bot) stand(g *Game, seat int) {
 	p, foe, n := &g.Players[seat], &g.Players[g.Foe[seat]], caps[g.Round]
-	pick := func(p *Player) (idx []int, c []Card) {
-		all := p.cards()
-		m, _ := field(all, n, p.Hero)
-		for i := range all {
-			if m>>i&1 == 1 {
-				idx, c = append(idx, i), append(c, all[i])
-			}
-		}
-		return
-	}
-	kin := func(l []Placed, hero int) []Placed {
-		for i := range l {
-			if l[i].Kind%6 == hero {
-				l[i].Bump = gift(hero, l[i].Age)
-			}
-		}
-		return l
-	}
-	idx, mine := pick(p)
-	_, theirs := pick(foe)
+	_, theirs := foe.line(n)
 	var guess [4][]Placed
 	for i := range guess {
-		guess[i] = kin(sensible(theirs, g.rng), foe.Hero)
+		guess[i] = foe.dress(sensible(theirs, g.rng))
 	}
+	b.try(g, p, n, func(l []Placed) (v float64) {
+		for _, x := range guess {
+			v += score(Fight([2][]Placed{l, x}, nil), 0)
+		}
+		return
+	})
+}
+
+// Lair lines the team up against the boss.
+func (b Bot) Lair(g *Game, seat int) {
+	b.try(g, &g.Players[seat], caps[g.Round], func(l []Placed) float64 {
+		return -Fight([2][]Placed{l, {{Card: Card{Boss, 3}, At: bossAt}}}, nil).Boss
+	})
+}
+
+// try keeps the best of some line-ups.
+func (b Bot) try(g *Game, p *Player, n int, worth func([]Placed) float64) {
+	idx, mine := p.line(n)
 	var best []Placed
 	top := -1e9
 	for k := range 14 {
@@ -205,12 +215,8 @@ func (b Bot) stand(g *Game, seat int) {
 		if k%4 == 3 {
 			l = anywhere(mine, g.rng)
 		}
-		l = kin(l, p.Hero)
-		v := 0.0
-		for _, x := range guess {
-			v += score(Fight([2][]Placed{l, x}, nil), 0)
-		}
-		if v > top {
+		l = p.dress(l)
+		if v := worth(l); v > top {
 			best, top = l, v
 		}
 	}
@@ -233,39 +239,6 @@ func score(r Result, s int) float64 {
 		v = 0
 	}
 	return v + 1e-5*(r.Struck[s]-r.Struck[1-s])
-}
-
-// Peek makes the one move that helps most now that the rival is in sight.
-func (b Bot) Peek(g *Game, seat int) {
-	p, foe := &g.Players[seat], g.Foe[seat]
-	id, to := -1, 0
-	top := score(Fight(g.lines(seat, foe), nil), 0)
-	for i := range p.Team {
-		from := p.Team[i].At
-		if from >= Slots {
-			continue
-		}
-		for at := range Slots {
-			if at == from {
-				continue
-			}
-			j := p.on(at)
-			p.Team[i].At = at
-			if j >= 0 {
-				p.Team[j].At = from
-			}
-			if v := score(Fight(g.lines(seat, foe), nil), 0); v > top {
-				id, to, top = p.Team[i].ID, at, v
-			}
-			p.Team[i].At = from
-			if j >= 0 {
-				p.Team[j].At = at
-			}
-		}
-	}
-	if id >= 0 {
-		must(g.Move(seat, id, to))
-	}
 }
 
 func must(err error) {

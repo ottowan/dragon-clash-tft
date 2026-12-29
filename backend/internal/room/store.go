@@ -438,7 +438,7 @@ func (r *Room) act(i int, a Action, now int64) bool {
 		if alone && len(r.Seats) > 1 {
 			r.start(now)
 		}
-	case "pick", "reroll", "free", "move", "skill", "done":
+	case "pick", "reroll", "free", "move", "skill", "power", "swap", "done":
 		g := r.g
 		if lobby || a.PhaseID != g.PhaseID || g.Phase != "draft" && g.Done[i] {
 			return false
@@ -454,6 +454,10 @@ func (r *Room) act(i int, a Action, now int64) bool {
 			return g.Move(i, a.Index, a.To) == nil
 		case "skill":
 			return g.Use(i, a.Index) == nil
+		case "power":
+			return g.Empower(i, a.Index, now) == nil
+		case "swap":
+			return g.Swap(i) == nil
 		}
 		return g.Settle(i, now) == nil
 	default:

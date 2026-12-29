@@ -245,7 +245,7 @@ func TestShopAndSecrets(t *testing.T) {
 func TestBehindGetsABetterShop(t *testing.T) {
 	g := New([]int{0, 1, 2}, rand.New(rand.NewPCG(4, 4)))
 	g.Players[0].Stars, g.Players[1].Stars = 3, 2
-	g.begin(3)
+	g.begin(4)
 	if len(g.Players[0].Shop) != 5 || len(g.Players[1].Shop) != 5 || len(g.Players[2].Shop) != 8 {
 		t.Fatal("help goes to whoever is two stars behind")
 	}
@@ -304,5 +304,285 @@ func TestJumpersAreOutOfSight(t *testing.T) {
 		if !leapt || !struck {
 			t.Fatalf("kind %d: leapt %v, later hit %v", kind, leapt, struck)
 		}
+	}
+}
+
+func TestPowerCards(t *testing.T) {
+	m := &Match{Game: New([]int{Ember, Nyx}, rand.New(rand.NewPCG(5, 5))), Pace: 30}
+	for i := range m.Players {
+		m.Phase = "plan"
+		m.add(&m.Players[i], Card{Wind, 1})
+	}
+	m.begin(3)
+	m.enter(0, 0)
+	p := &m.Players[0]
+	if m.Phase != "power" || len(p.Hand) != 3 || p.Hand[0]/4 != 0 || p.Hand[1]/4 != 1 || p.Hand[2]/4 != 2 || len(p.Shop) > 0 {
+		t.Fatalf("%s %+v", m.Phase, p)
+	}
+	if m.Settle(0, 0) == nil || m.Empower(0, 3, 0) == nil || m.Reroll(0) == nil {
+		t.Fatal("went on without a card")
+	}
+	old := slices.Clone(p.Hand)
+	must(m.Swap(0))
+	if m.Swap(0) == nil || slices.ContainsFunc(p.Hand, func(x int) bool { return slices.Contains(old, x) }) {
+		t.Fatal("changed once, for three others:", old, p.Hand)
+	}
+	if v := m.View(1); len(v.Players[0].Hand) > 0 {
+		t.Fatal("a rival's hand shows")
+	}
+	p.Hand[2] = Friend
+	must(m.Empower(0, 2, 0))
+	if m.Empower(0, 0, 0) == nil || len(m.View(1).Players[0].Powers) != 0 || len(m.View(0).Players[0].Powers) != 1 {
+		t.Fatal("one card each, and secret until everyone has chosen")
+	}
+	m.Players[1].Hand[0], m.Players[1].Hand[1], m.Players[1].Hand[2] = Twin, Twin, Twin
+	m.Expire(m.Deadline) // time is up: the other one gets a card too
+	if m.Phase != "plan" || len(p.Team) != 2 || len(p.Shop) != 5 || len(m.Players[1].Shop) != 5 || !slices.Equal(m.View(0).Players[1].Powers, []int{Twin}) {
+		t.Fatalf("%s %+v", m.Phase, m.Players)
+	}
+	p.Powers = append(p.Powers, Double)
+	m.begin(6)
+	m.stock()
+	if p.Left != 2 || m.Players[1].Left != 1 {
+		t.Fatal("no second pick")
+	}
+	for range 200 { // late in the game nothing for the shop, and nothing twice
+		p.Powers, p.Hand = []int{Rage, Friend}, []int{}
+		m.begin(6)
+		for k, x := range p.Hand {
+			if x < 0 || x >= Twin || x == Rage || slices.Index(p.Hand, x) != k {
+				t.Fatal(p.Hand)
+			}
+		}
+	}
+}
+
+func TestPowersInAFight(t *testing.T) {
+	one := func(kind, at, power int, bump float64) Placed {
+		return Placed{Card: Card{kind, 1}, At: at, Powers: 1 << power, Bump: bump}
+	}
+	begin := func(l ...Placed) Actor {
+		f := &Film{}
+		Fight([2][]Placed{l, {one(Earth, 3, Powers, 0)}}, f)
+		return f.Actors[0]
+	}
+	if a := begin(one(Earth, 3, Shell, 0)); a.Shield != 10 {
+		t.Fatal("shield", a)
+	}
+	if a := begin(one(Earth, 3, Bond, 0), one(6+Earth, 20, Bond, 0)); a.HP != 112 {
+		t.Fatal("pair", a)
+	}
+	four := []Placed{one(Earth, 3, Rainbow, 0), one(Fire, 20, Rainbow, 0), one(Water, 22, Rainbow, 0), one(Dark, 24, Rainbow, 0)}
+	if a, b := begin(four...), begin(four[:3]...); a.HP != 112 || b.HP != 100 {
+		t.Fatal("four elements", a, b)
+	}
+	// The blows of one against a rival who stands next to it.
+	blows := func(us, them Placed) (at, x []int) {
+		f := &Film{}
+		Fight([2][]Placed{{us}, {them}}, f)
+		for _, e := range f.Log {
+			if e[1] == Hit && e[2] == 0 {
+				at, x = append(at, e[0]), append(x, e[4])
+			}
+		}
+		return
+	}
+	foe := one(6+Water, 3, Powers, 0) // earth loses to nobody here but beats water
+	_, plain := blows(one(Earth, 3, Powers, 0), foe)
+	if _, x := blows(one(Earth, 3, Blood, 1), foe); x[0] <= plain[0] {
+		t.Fatal("own element", plain, x)
+	}
+	if _, x := blows(one(Earth, 3, Rage, 0), one(6+Dark, 3, Powers, 0)); x[0] != 20 || x[len(x)-1] != 26 {
+		t.Fatal("below half health", x)
+	}
+	if at, _ := blows(one(Earth, 3, Haste, 0), foe); at[1]-at[0] != 9 {
+		t.Fatal("faster", at)
+	}
+	if _, x := blows(one(Earth, 3, Powers, 0), one(6+Water, 3, Front, 0)); x[0] >= plain[0] {
+		t.Fatal("front row", plain, x)
+	}
+	wind := one(Wind, 3, Powers, 0) // wind beats earth, fire beats wind
+	_, weak := blows(wind, one(6+Fire, 3, Powers, 0))
+	wind.Powers = 1 << Brave
+	if _, x := blows(wind, one(6+Fire, 3, Powers, 0)); x[0]*2 < weak[0]*3-2 {
+		t.Fatal("weaker element", weak, x)
+	}
+}
+
+func TestTheBossComesAfterRoundFour(t *testing.T) {
+	rng := rand.New(rand.NewPCG(8, 8))
+	m := &Match{Game: New([]int{Sylvan, Nyx, Sol}, rng), Pace: 30, bot: Bot{Slip: 0.03}}
+	m.enter(0, 0)
+	bots := func() {
+		phase := m.PhaseID
+		for i := range m.Players {
+			if m.PhaseID == phase && m.Waiting(i) {
+				m.Think(i, 0)
+			}
+			check(t, m.Game)
+		}
+	}
+	for m.Phase != "lair" {
+		if m.Phase == "over" || m.Round > Lair {
+			t.Fatal("no boss")
+		}
+		bots()
+	}
+	stars, uses := []int{}, []int{}
+	for _, p := range m.Players {
+		stars, uses = append(stars, p.Stars), append(uses, p.Uses)
+	}
+	if m.Round != Lair || m.Use(0, -1) == nil || m.Pick(0, 0) == nil || m.Reroll(0) == nil {
+		t.Fatal("team skills and shops are closed for the boss")
+	}
+	d := m.Players[0].Team[0]
+	to := 27
+	if d.At == to {
+		to = 26
+	}
+	must(m.Move(0, d.ID, to))
+	bots()
+	if m.Phase != "hunt" || len(m.Battles) != 3 {
+		t.Fatal(m.Phase)
+	}
+	for i, b := range m.Battles {
+		if b.Seats != [2]int{i, -1} || len(b.Actors) == 0 || b.Share < 0 || b.Share > 100 || (b.Winner == 0) != (b.Share == 100) {
+			t.Fatalf("%+v", b)
+		}
+		if v := m.View(i); len(v.Battles[i].Log) == 0 || len(v.Battles[(i+1)%3].Log) > 0 {
+			t.Fatal("one sees one's own fight only")
+		}
+	}
+	m.Battles[0].Winner, m.Battles[0].Share = 0, 100
+	m.Battles[1].Winner, m.Battles[1].Share = 1, 80
+	m.Battles[2].Winner, m.Battles[2].Share = 1, 79
+	m.forward(0)
+	for i, want := range [][]int{{2, 1, 1}, {1, 1, 1}, {1}} {
+		var got []int
+		for _, o := range m.Players[i].Shop {
+			got = append(got, o.Age)
+		}
+		if m.Phase != "loot" || !slices.Equal(got, want) {
+			t.Fatal(m.Phase, i, got)
+		}
+	}
+	if m.Settle(0, 0) == nil || len(m.View(1).Players[0].Shop) > 0 {
+		t.Fatal("a prize has to be taken, and is nobody else's business")
+	}
+	m.Expire(m.Deadline)
+	if m.Phase != "draft" || m.Round != Lair+1 {
+		t.Fatal(m.Phase, m.Round)
+	}
+	for i, p := range m.Players {
+		if p.Stars != stars[i] || p.Uses != uses[i] || p.Armed {
+			t.Fatal("the boss gives no stars and costs no skill")
+		}
+	}
+}
+
+func TestTwinBringsAMerge(t *testing.T) {
+	g := New([]int{0, 1}, rand.New(rand.NewPCG(4, 4)))
+	share := func(round int, powers ...int) (n int) {
+		g.Round = round
+		p := &g.Players[0]
+		p.Powers = powers
+		p.Team = []Dragon{{ID: 1, Kind: Wind, Age: 2}, {ID: 2, Kind: Dark, Age: 3}}
+		for range 2000 {
+			g.deal(p)
+			if len(p.Shop) != 5 {
+				t.Fatal(len(p.Shop))
+			}
+			if slices.ContainsFunc(p.Shop, func(o Offer) bool { return o.Kind == Wind && o.Age == 2 }) {
+				n++
+			}
+		}
+		return
+	}
+	// No grown ones are dealt in round 3, so whatever merges here comes from the card.
+	if n := share(3); n != 0 {
+		t.Fatal(n)
+	}
+	if n := share(3, Twin); n < 1400 || n > 1600 {
+		t.Fatal("three times out of four in round 3:", n)
+	}
+	if n := share(4, Twin); n != 2000 {
+		t.Fatal("always later:", n)
+	}
+	g.Players[0].Team = nil
+	g.deal(&g.Players[0]) // nobody to merge with
+}
+
+func TestTheLightHealsOnce(t *testing.T) {
+	team := func(kind int, m float64) (l []Placed) {
+		for at := range 4 {
+			l = append(l, Placed{Card: Card{kind, 2}, At: at + 1, Mend: m})
+		}
+		return
+	}
+	film := &Film{}
+	Fight([2][]Placed{team(6+Wind, mend), team(6+Earth, 0)}, film)
+	hp, full := map[int]int{}, map[int]int{}
+	for i, a := range film.Actors {
+		hp[i], full[i] = a.HP, a.HP
+	}
+	blessed, healed := 0, 0
+	for _, e := range film.Log {
+		switch e[1] {
+		case Life:
+			hp[e[2]] = e[4]
+		case Bless:
+			blessed++
+			if film.Actors[e[2]].Side != 0 || 2*hp[e[2]] > full[e[2]] {
+				t.Fatal("the light came to the wrong team or too early")
+			}
+		case Heal:
+			healed++
+			if film.Actors[e[3]].Side != 0 || e[4] > round(mend*float64(full[e[3]])) {
+				t.Fatal(e)
+			}
+		}
+	}
+	if blessed != 1 || healed == 0 || healed > 4 {
+		t.Fatal(blessed, healed)
+	}
+}
+
+func TestTheLightIsWeakerLateInBigRooms(t *testing.T) {
+	for seats := 2; seats <= 6; seats++ {
+		for round := 1; round <= 8; round++ {
+			g := New([]int{Sol, 0, 1, 2, 3, 5}[:seats], rand.New(rand.NewPCG(5, 5)))
+			g.Round = round
+			g.Players[0].Armed = true
+			g.Players[0].Team = []Dragon{{ID: 1, Kind: Wind, Age: 1, At: 2}}
+			want := .25
+			if seats > 4 && round > 6 {
+				want = .12
+			}
+			if l := g.line(0); len(l) != 1 || l[0].Mend != want {
+				t.Fatal(seats, round, l)
+			}
+		}
+	}
+}
+
+func TestTheGreatMoves(t *testing.T) {
+	film := &Film{}
+	stout := func(at int) Placed { return Placed{Card: Card{Earth, 1}, At: at, Bump: 3000} }
+	Fight([2][]Placed{{stout(3), stout(24)}, {{Card: Card{Boss, 3}, At: bossAt}}}, film)
+	seen, last := [3]int{}, -1
+	for _, e := range film.Log {
+		if e[1] == Great {
+			if e[5] != last && e[5] != (last+1)%3 {
+				t.Fatal("out of order")
+			}
+			last = e[5]
+			seen[last]++
+		}
+		if e[1] == Push && e[3] == 3 {
+			t.Fatal("the boss was pushed")
+		}
+	}
+	if seen[Flames] == 0 || seen[Bolt] == 0 || seen[Slam] == 0 {
+		t.Fatal(seen)
 	}
 }

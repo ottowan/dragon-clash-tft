@@ -24,8 +24,8 @@ var (
 	picks  = [Rounds + 1]int{0, 2, 1, 1, 1, 2, 1, 1, 1}
 	prizes = [Rounds + 1]int{0, 1, 1, 1, 2, 2, 2, 2, 3}
 	teen   = [Rounds + 1]float64{0, 0, 0, 0, .25, .25, .4, .4, .4}
-	bump   = [4]float64{0, 20, 40, 60}          // extra health for fighters of the team's own element
-	kin    = [6]float64{1.3, 1, 1.4, .8, .7, 1} // times this, which evens the teams out
+	bump   = [4]float64{0, 20, 40, 60}                 // extra health for fighters of the team's own element
+	kin    = [6]float64{1.7, 1.05, 1.1, .85, 1.6, 1.4} // times this, which evens the teams out
 )
 
 const (
@@ -33,12 +33,22 @@ const (
 	behind = 2   // stars behind the leader that bring a better shop
 	extra  = 3   // more cards there
 	lift   = .2  // and more teens
-	ward   = .25 // Sylvan's shield
-	daze   = 28  // ticks Nyx stops the strongest rival for
+	ward   = .22 // Sylvan's shield
+	daze   = 30  // ticks Nyx stops the strongest rival for
+	mend   = .25 // Sol's light, a share of everyone's health
+	dusk   = .12 // the same late in a big room, where it would win too much
 )
 
 // gift is the extra health a team gives a fighter of its own element.
 func gift(hero, age int) float64 { return bump[age] * kin[hero] }
+
+// light is the share Sol's light heals.
+func light(seats, round int) float64 {
+	if seats >= 5 && round >= 7 {
+		return dusk
+	}
+	return mend
+}
 
 // Shared tells whether a round's dragons are drafted from one table.
 func Shared(round int) bool { return round == 1 || round == 5 }

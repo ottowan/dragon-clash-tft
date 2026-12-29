@@ -28,6 +28,9 @@ type Player struct {
 	Rerolls           int
 	Help              bool // the shop is better because this player is behind
 	Frozen            *Dragon
+	Powers            []int // power cards, for good
+	Hand              []int // the powers on offer; empty once chosen
+	Swaps             int   // how often the hand may still be changed
 }
 
 type Battle struct {
@@ -37,6 +40,7 @@ type Battle struct {
 	Winner int // 0, 1, -1 even
 	Stars  [2]int
 	Long   int64
+	Share  int // how much of the boss's health the first seat took, in per cent
 }
 
 type Cast struct{ Seat, Target int }
@@ -44,14 +48,13 @@ type Cast struct{ Seat, Target int }
 type Game struct {
 	Players []Player
 	Round   int
-	Phase   string // draft, plan, peek, fight, over
+	Phase   string // draft, power, plan, fight, over; after round 4 lair, hunt, loot
 	Table   []Offer
 	Order   []int
 	At      int
 	Foe     []int
 	Battles []Battle
 	Casts   []Cast
-	Moved   bool // Sol has used the one move of the peek
 	ids     int
 	early   [6]int // the kinds of rounds 1 and 2: a dragon or a mage of each element
 	rng     *rand.Rand
@@ -60,7 +63,7 @@ type Game struct {
 func New(heroes []int, rng *rand.Rand) *Game {
 	g := &Game{rng: rng}
 	for _, h := range heroes {
-		g.Players = append(g.Players, Player{Hero: h, Uses: uses[h], Team: []Dragon{}, Shop: []Offer{}})
+		g.Players = append(g.Players, Player{Hero: h, Uses: uses[h], Team: []Dragon{}, Shop: []Offer{}, Powers: []int{}, Hand: []int{}, Swaps: 1})
 	}
 	for e := range g.early {
 		g.early[e] = e + 6*rng.IntN(2)
@@ -80,10 +83,6 @@ func stats(c Card) (int, int) {
 
 func (g *Game) begin(r int) {
 	g.Round, g.Battles, g.Casts, g.Table, g.Order, g.At = r, nil, nil, nil, nil, 0
-	top := 0
-	for _, p := range g.Players {
-		top = max(top, p.Stars)
-	}
 	g.pair()
 	for i := range g.Players {
 		p := &g.Players[i]
@@ -93,14 +92,17 @@ func (g *Game) begin(r int) {
 			g.add(p, Card{p.Frozen.Kind, p.Frozen.Age})
 			p.Frozen = nil
 		}
-		if !Shared(r) {
-			p.Left, p.Rerolls, p.Help = picks[r], 1, top-p.Stars >= behind
-			g.deal(p)
-		}
 		p.fill(caps[r])
 	}
+	if Empowered(r) {
+		g.Phase = "power"
+		for i := range g.Players {
+			g.hand(&g.Players[i])
+		}
+		return
+	}
 	if !Shared(r) {
-		g.Phase = "plan"
+		g.stock()
 		return
 	}
 	g.Phase = "draft"
@@ -113,8 +115,28 @@ func (g *Game) begin(r int) {
 		g.Order = append(g.Order, back...)
 	}
 	for range picks[r]*n + 3 {
-		g.Table = append(g.Table, offer(g.card(nil, 0)))
+		g.Table = append(g.Table, offer(g.card(nil, 0, 0)))
 	}
+}
+
+// stock opens the shops, once any power cards are chosen.
+func (g *Game) stock() {
+	top := 0
+	for _, p := range g.Players {
+		top = max(top, p.Stars)
+	}
+	for i := range g.Players {
+		p := &g.Players[i]
+		if n := len(p.Powers); g.Phase == "power" && n > 0 && p.Powers[n-1] == Friend {
+			g.friend(p)
+		}
+		p.Left, p.Rerolls, p.Help = picks[g.Round], 1, top-p.Stars >= behind
+		if p.has(Double) && g.Round == double {
+			p.Left++
+		}
+		g.deal(p)
+	}
+	g.Phase = "plan"
 }
 
 // pair draws the opponents, never the same one twice in a row when there is a choice.
@@ -141,12 +163,12 @@ func (g *Game) pair() {
 	}
 }
 
-func (g *Game) card(own []Dragon, more float64) Card {
+func (g *Game) card(own []Dragon, more, like float64) Card {
 	age := 1
 	if g.rng.Float64() < teen[g.Round]+more {
 		age = 2
 	}
-	if len(own) > 0 && g.rng.Float64() < bias {
+	if len(own) > 0 && g.rng.Float64() < like {
 		return Card{own[g.rng.IntN(len(own))].Kind, age}
 	}
 	if g.Round <= 2 {
@@ -160,9 +182,23 @@ func (g *Game) deal(p *Player) {
 	if p.Help {
 		n, more = 5+extra, lift
 	}
+	if p.has(Eye) {
+		more += eye
+	}
 	p.Shop = []Offer{}
 	for range n {
-		p.Shop = append(p.Shop, offer(g.card(p.Team, more)))
+		p.Shop = append(p.Shop, offer(g.card(p.Team, more, bias)))
+	}
+	if p.has(Twin) && (g.Round > 3 || g.rng.Float64() < twin) {
+		var own []Card
+		for _, d := range p.Team {
+			if d.Age < 3 {
+				own = append(own, Card{d.Kind, d.Age})
+			}
+		}
+		if len(own) > 0 {
+			p.Shop[g.rng.IntN(len(p.Shop))] = offer(own[g.rng.IntN(len(own))])
+		}
 	}
 }
 
@@ -281,7 +317,7 @@ func (g *Game) Pick(seat, i int) error {
 	from := p.Shop
 	if g.Phase == "draft" && g.Turn() == seat {
 		from = g.Table
-	} else if g.Phase != "plan" || p.Left == 0 {
+	} else if g.Phase != "plan" && g.Phase != "loot" || p.Left == 0 {
 		return ErrMove
 	}
 	if i < 0 || i >= len(from) || from[i].By >= 0 {
@@ -293,7 +329,7 @@ func (g *Game) Pick(seat, i int) error {
 	}
 	from[i].By = seat
 	g.add(p, c)
-	if g.Phase == "plan" {
+	if g.Phase != "draft" {
 		p.Left--
 		return nil
 	}
@@ -317,7 +353,7 @@ func (g *Game) Reroll(seat int) error {
 func (g *Game) Free(seat, id int) error {
 	p := &g.Players[seat]
 	i := p.at(id)
-	if g.Phase != "plan" && !(g.Phase == "draft" && g.Turn() == seat) || i < 0 || len(p.Team) < 2 {
+	if g.Phase != "plan" && g.Phase != "loot" && !(g.Phase == "draft" && g.Turn() == seat) || i < 0 || len(p.Team) < 2 {
 		return ErrMove
 	}
 	p.Team = slices.Delete(p.Team, i, i+1)
@@ -328,14 +364,10 @@ func (g *Game) Free(seat, id int) error {
 func (g *Game) Move(seat, id, to int) error {
 	p := &g.Players[seat]
 	i := p.at(id)
-	peek := g.Phase == "peek" && g.Seer() == seat && !g.Moved
-	if g.Phase != "plan" && !peek || i < 0 || to < 0 || to >= Slots+Bench || p.Team[i].At == to {
+	if g.Phase != "plan" && g.Phase != "lair" || i < 0 || to < 0 || to >= Slots+Bench || p.Team[i].At == to {
 		return ErrMove
 	}
 	from, j := p.Team[i].At, p.on(to)
-	if peek && (from >= Slots || to >= Slots) {
-		return ErrMove
-	}
 	if j < 0 && to < Slots && from >= Slots && p.fielded() >= caps[g.Round] {
 		return ErrMove
 	}
@@ -343,7 +375,6 @@ func (g *Game) Move(seat, id, to int) error {
 	if j >= 0 {
 		p.Team[j].At = from
 	}
-	g.Moved = g.Moved || peek
 	return nil
 }
 
@@ -382,24 +413,13 @@ func (g *Game) Use(seat, target int) error {
 	return nil
 }
 
-// Seer is the seat whose Sol looks at the enemy, or -1.
-func (g *Game) Seer() int {
-	return slices.IndexFunc(g.Players, func(p Player) bool { return p.Hero == Sol && p.Armed })
-}
-
-// Lock ends planning. It reports whether Sol gets to look first.
-func (g *Game) Lock() bool {
+// Lock ends planning.
+func (g *Game) Lock() {
 	for i := range g.Players {
 		p := &g.Players[i]
 		p.fill(caps[g.Round])
 		p.Shop = []Offer{}
 	}
-	g.Moved = false
-	if g.Seer() >= 0 {
-		g.Phase = "peek"
-		return true
-	}
-	return false
 }
 
 func (g *Game) line(seat int) (l []Placed) {
@@ -407,16 +427,16 @@ func (g *Game) line(seat int) (l []Placed) {
 	for _, d := range p.Team {
 		if d.At < Slots {
 			x := Placed{Card: Card{d.Kind, d.Age}, At: d.At}
-			if d.Kind%6 == p.Hero {
-				x.Bump = gift(p.Hero, d.Age)
-			}
 			if p.Hero == Sylvan && p.Armed {
 				x.Ward = ward
+			}
+			if p.Hero == Sol && p.Armed {
+				x.Mend = light(len(g.Players), g.Round)
 			}
 			l = append(l, x)
 		}
 	}
-	return
+	return p.dress(l)
 }
 
 func strongest(l []Placed) (b int) {
@@ -465,6 +485,10 @@ func (g *Game) Clash() {
 }
 
 func (g *Game) Next() {
+	if g.Phase == "fight" && g.Round == Lair {
+		g.lair()
+		return
+	}
 	if g.Round == Rounds {
 		g.Phase = "over"
 		return

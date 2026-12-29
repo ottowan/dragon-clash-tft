@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { counts, full, hunter, merges, numbers, prey, scene, settle, spread } from "./rules";
+import { counts, full, heal, hunter, merges, numbers, prey, scene, settle, spread } from "./rules";
 import type { Battle } from "./types";
 
 const fight: Battle = {
@@ -7,7 +7,7 @@ const fight: Battle = {
   Shadow: false,
   Winner: 0,
   Stars: [1, 0],
-  Long: 2000,
+  Long: 2000, Share: 0,
   Actors: [
     { Side: 0, Kind: 0, Age: 1, Cell: 17, HP: 100, Shield: 10, Daze: 5 },
     { Side: 1, Kind: 3, Age: 1, Cell: 2, HP: 100, Shield: 0, Daze: 0 },
@@ -33,6 +33,9 @@ test("bars and numbers make way for each other", () => {
     [a, b, c] = settle([at(50, 50), at(50, 50), at(80, 50)], [bar]);
   expect(spread([bar, a, b, c])).toEqual([bar, a, b, c]); // nothing left to lift
   expect(c).toEqual(at(80, 50));
+});
+test("the light heals less late in big rooms", () => {
+  expect([heal(4, 8), heal(5, 6), heal(5, 7), heal(6, 8)]).toEqual([25, 25, 12, 12]);
 });
 test("elements and merging", () => {
   expect(prey.map((_, e) => prey[hunter(e)])).toEqual([0, 1, 2, 3, 4, 5]);

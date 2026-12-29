@@ -23,6 +23,8 @@ type Match struct {
 }
 
 const (
+	choosing = 20000 // to take a power card, or a prize
+	placing  = 30000 // to stand up against the boss
 	planning = 20000 // more time than a pick: shop, line-up and skill
 	linger   = 12000 // how long the result of a fight may stay up
 	casting  = 1700  // how long a hero acts out a skill; the screen shows it a little shorter
@@ -51,11 +53,15 @@ func (m *Match) enter(now, pause int64) {
 	m.Deadline = m.Ready + int64(m.Pace)*1000
 	m.Done = make([]bool, len(m.Players))
 	switch m.Phase {
+	case "power", "loot":
+		m.Deadline = m.Ready + choosing
+	case "lair":
+		m.Deadline = m.Ready + placing
 	case "plan":
 		m.Deadline += planning
-	case "fight":
+	case "fight", "hunt":
 		// Skills kept secret until now are acted out before the fight.
-		if slices.ContainsFunc(m.Players, func(p Player) bool { return p.Armed && p.Hero != Sol }) {
+		if slices.ContainsFunc(m.Players, func(p Player) bool { return p.Armed }) {
 			m.Start += casting
 		}
 		m.Start += entrance
@@ -77,13 +83,23 @@ func (m *Match) Choose(seat, i int, now int64) error {
 	}
 	if draft {
 		m.enter(now, 700)
+	} else if m.Phase == "loot" {
+		return m.Settle(seat, now)
 	}
 	return nil
 }
 
+// Empower takes a power card, which is all there is to do then.
+func (m *Match) Empower(seat, i int, now int64) error {
+	if err := m.Game.Empower(seat, i); err != nil {
+		return err
+	}
+	return m.Settle(seat, now)
+}
+
 // Settle marks a seat as done, and moves on once everyone is.
 func (m *Match) Settle(seat int, now int64) error {
-	if m.Phase == "draft" || m.Phase == "over" || m.Done[seat] || m.Players[seat].Left > 0 {
+	if m.Phase == "draft" || m.Phase == "over" || m.Done[seat] || m.Players[seat].Left > 0 || len(m.Players[seat].Hand) > 0 {
 		return ErrMove
 	}
 	m.Done[seat] = true
@@ -95,22 +111,38 @@ func (m *Match) Settle(seat int, now int64) error {
 
 func (m *Match) forward(now int64) {
 	switch m.Phase {
+	case "power":
+		for i := range m.Players {
+			if len(m.Players[i].Hand) > 0 {
+				m.bot.Empower(m.Game, i)
+			}
+		}
+		m.stock()
+		m.enter(now, 600)
+		return
 	case "plan":
 		for i := range m.Players {
 			for m.Players[i].Left > 0 { // time ran out before choosing; no skill is spent for a person
 				m.bot.Take(m.Game, i)
 			}
 		}
-		if m.Lock() {
-			m.enter(now, 300)
-			for i := range m.Done {
-				m.Done[i] = i != m.Seer()
+		m.Lock()
+		m.Clash()
+	case "lair":
+		m.Hunt()
+	case "hunt":
+		m.loot()
+		m.enter(now, 600)
+		return
+	case "loot":
+		for i := range m.Players {
+			if m.Players[i].Left > 0 {
+				m.bot.Take(m.Game, i)
 			}
-			return
 		}
-		m.Clash()
-	case "peek":
-		m.Clash()
+		m.Next()
+		m.enter(now, 1200)
+		return
 	default:
 		m.Next()
 		m.enter(now, 1200)
@@ -131,12 +163,14 @@ func (m *Match) Think(seat int, now int64) {
 		m.bot.Take(m.Game, seat)
 		m.enter(now, 700)
 		return
+	case "power":
+		m.bot.Empower(m.Game, seat)
 	case "plan":
 		m.bot.Plan(m.Game, seat)
-	case "peek":
-		if !m.Moved {
-			m.bot.Peek(m.Game, seat)
-		}
+	case "lair":
+		m.bot.Lair(m.Game, seat)
+	case "loot":
+		m.bot.Take(m.Game, seat)
 	}
 	must(m.Settle(seat, now))
 }
@@ -165,7 +199,6 @@ type View struct {
 	Foe                             []int
 	Battles                         []Battle
 	Casts                           []Cast
-	Moved                           bool
 	Done                            []bool
 	Winners                         []int
 	PhaseID, Deadline, Ready, Start int64
@@ -175,24 +208,25 @@ type View struct {
 // View is everything seat i may know. Rivals' dragons are public, but not where they stand or what their shop holds.
 func (m *Match) View(i int) View {
 	v := View{Round: m.Round, Rounds: Rounds, Prize: prizes[m.Round], Cap: caps[m.Round], Phase: m.Phase, Table: append([]Offer{}, m.Table...),
-		Order: append([]int{}, m.Order...), At: m.At, Turn: m.Turn(), Foe: slices.Clone(m.Foe), Battles: []Battle{}, Casts: []Cast{}, Moved: m.Moved,
+		Order: append([]int{}, m.Order...), At: m.At, Turn: m.Turn(), Foe: slices.Clone(m.Foe), Battles: []Battle{}, Casts: []Cast{},
 		Done: slices.Clone(m.Done), Winners: []int{}, PhaseID: m.PhaseID, Deadline: m.Deadline, Ready: m.Ready, Start: m.Start, Pace: m.Pace}
-	secret := func(j int) bool { return j != i && m.Players[j].Armed && (m.Phase == "plan" || m.Phase == "peek") }
+	secret := func(j int) bool { return j != i && m.Players[j].Armed && m.Phase == "plan" }
 	for j, p := range m.Players {
 		p.Team = append([]Dragon{}, p.Team...)
 		p.Shop = append([]Offer{}, p.Shop...)
 		if j != i {
-			p.Shop, p.Left, p.Rerolls, p.Frozen = []Offer{}, 0, 0, nil
+			p.Shop, p.Left, p.Rerolls, p.Frozen, p.Hand = []Offer{}, 0, 0, nil, []int{}
+			if m.Phase == "power" && m.Done[j] { // told once everyone has chosen
+				p.Powers = p.Powers[:len(p.Powers)-1]
+			}
 			if secret(j) { // nobody is warned of a skill that waits
 				p.Armed = false
 				p.Uses++
 			}
-			if !(m.Phase == "peek" && i == m.Seer() && j == m.Foe[i]) {
-				for k := range p.Team {
-					p.Team[k].At = -1
-				}
-				slices.SortStableFunc(p.Team, func(a, b Dragon) int { return (b.Age-a.Age)*100 + a.Kind - b.Kind })
+			for k := range p.Team {
+				p.Team[k].At = -1
 			}
+			slices.SortStableFunc(p.Team, func(a, b Dragon) int { return (b.Age-a.Age)*100 + a.Kind - b.Kind })
 		}
 		v.Players = append(v.Players, p)
 	}

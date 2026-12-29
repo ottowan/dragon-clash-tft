@@ -3,7 +3,7 @@ import { cues } from "./cues";
 import type { Battle, Event } from "./types";
 
 const actor = (Side: number, Kind: number, Age: number) => ({ Side, Kind, Age, Cell: 0, HP: 100, Shield: 0, Daze: 0 });
-const fight = (Log: Event[]): Battle => ({ Seats: [0, 1], Shadow: false, Winner: 0, Stars: [1, 0], Long: 2000, Actors: [actor(0, 0, 1), actor(0, 6, 3), actor(1, 9, 2)], Log });
+const fight = (Log: Event[]): Battle => ({ Seats: [0, 1], Shadow: false, Winner: 0, Stars: [1, 0], Long: 2000, Share: 0, Actors: [actor(0, 0, 1), actor(0, 6, 3), actor(1, 9, 2)], Log });
 const heard = (log: Event[], side = 0) => cues(fight(log), side).slice(1).map((c) => c.name);
 
 test("the first step of a dragon is heard too", () => expect(heard([[4, 1, 0, 2, 9, 0]])).toEqual(["fire"]));

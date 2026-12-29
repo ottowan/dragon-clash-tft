@@ -13,8 +13,8 @@ var baseHP, basePow = [4]float64{0, 100, 200, 360}, [4]float64{0, 20, 40, 70}
 
 // Kinds 0-5 and 6-11 follow the elements:
 // six dragons (fire, water, earth, wind, light, dark), then the mages Ember, Marin, Sylvan, Zephyr, Sol and Nyx.
-var reach = [12]int{2, 3, 1, 1, 3, 2, 1, 1, 1, 1, 1, 1}
-var prey = [6]int{Wind, Fire, Water, Earth, Dark, Light}
+var reach = [13]int{2, 3, 1, 1, 3, 2, 1, 1, 1, 1, 1, 1, bossReach}
+var prey = [7]int{Wind, Fire, Water, Earth, Dark, Light, -1}
 
 var dist [Cells][Cells]int
 var near [Cells][]int
@@ -39,22 +39,28 @@ func init() {
 type Card struct{ Kind, Age int }
 type Placed struct {
 	Card
-	At   int     // 0-27: row from the front * 7 + column
-	Bump float64 // extra health: own element
-	Daze int     // Nyx: tenths of a second before it wakes up
-	Ward float64 // Sylvan's shield
+	At     int     // 0-27: row from the front * 7 + column
+	Bump   float64 // extra health: own element
+	Daze   int     // Nyx: tenths of a second before it wakes up
+	Ward   float64 // Sylvan's shield
+	Mend   float64 // Sol's light, once for the whole team
+	Powers int     // the owner's power cards, as bits
 }
 type unit struct {
-	kind, el, age, side, pos, reach, next, hits int
-	hp, full, shield, pow, burn, take           float64
-	slow, root, burning, hide, foe              int
-	froze                                       bool
-	shown                                       [2]int
+	kind, el, age, side, pos, reach, next, hits   int
+	hp, full, shield, pow, burn, take             float64
+	slow, root, burning, hide, foe, powers, great int
+	froze                                         bool
+	shown                                         [2]int
 }
+
+func (u *unit) has(power int) bool { return u.powers>>power&1 == 1 }
+
 type Result struct {
 	Win    int // 0, 1, -1 even
 	Ticks  int
 	Struck [2]float64
+	Boss   float64 // the share of health the boss has left
 }
 
 // Actor is a dragon as the fight begins.
@@ -67,16 +73,18 @@ type Film struct {
 }
 
 const (
-	Move = iota // whom: the cell
-	Hit         // number: damage, extra: 1 strong, -1 weak against it
-	Heal        // number: health
-	Burn        // number: damage
-	Push        // number: the cell it is pushed to
-	Hold        // number: ticks, extra: 1 slowed, 2 rooted, 3 frozen
-	Life        // number: health left, extra: shield left
-	Die         //
-	Boom        // number: damage
-	Leap        // whom: the cell
+	Move  = iota // whom: the cell
+	Hit          // number: damage, extra: 1 strong, -1 weak against it
+	Heal         // number: health
+	Burn         // number: damage
+	Push         // number: the cell it is pushed to
+	Hold         // number: ticks, extra: 1 slowed, 2 rooted, 3 frozen
+	Life         // number: health left, extra: shield left
+	Die          //
+	Boom         // number: damage
+	Leap         // whom: the cell
+	Great        // number: damage, extra: which of the boss's great moves
+	Bless        // who: the one whose wounds called Sol's light down on its team
 )
 
 // strength evens the kinds out; it was found by letting bots play.
@@ -91,13 +99,15 @@ func cell(side, at int) int {
 }
 func traits(t []Placed) (n [6]int) {
 	for _, d := range t {
-		n[d.Kind%6]++
+		if d.Kind != Boss {
+			n[d.Kind%6]++
+		}
 	}
 	return
 }
 
 // Fight plays one fight out. The film is only made when somebody wants to watch.
-func Fight(teams [2][]Placed, film *Film) Result {
+func Fight(teams [2][]Placed, film *Film) (res Result) {
 	now := 0
 	note := func(what, who, whom, number, extra int) {
 		if film != nil {
@@ -111,14 +121,42 @@ func Fight(teams [2][]Placed, film *Film) Result {
 		grid[i] = -1
 	}
 	var tr [2][6]int
+	var light [2]float64
 	for s, t := range teams {
 		tr[s] = traits(t)
+		colours := 0
+		for _, x := range tr[s] {
+			colours += min(x, 1)
+		}
 		for _, d := range t {
-			m := strength[d.Kind]
-			u := unit{kind: d.Kind, el: d.Kind % 6, age: d.Age, side: s, pos: cell(s, d.At), reach: reach[d.Kind], pow: basePow[d.Age] * m, take: 1}
+			m, el := 1.0, Colour
+			if d.Kind != Boss {
+				m, el = strength[d.Kind], d.Kind%6
+			}
+			u := unit{kind: d.Kind, el: el, great: charge, age: d.Age, side: s, pos: cell(s, d.At), reach: reach[d.Kind], pow: basePow[d.Age] * m, take: 1, powers: d.Powers}
 			u.full = (baseHP[d.Age] + d.Bump) * m
+			if u.has(Rainbow) && colours > 3 {
+				u.full *= rainbow
+				u.pow *= rainbow
+			}
+			if u.has(Bond) && tr[s][u.el] > 1 {
+				u.full *= bond
+			}
+			if u.has(Blood) && d.Bump > 0 {
+				u.pow *= blood
+			}
+			if u.has(Front) && d.At < Cols {
+				u.take *= front
+			}
+			if u.has(Shell) {
+				u.shield += shell * u.full
+			}
+			if d.Kind == Boss {
+				u.full, u.pow = bossHP, bossPow
+			}
 			u.hp = u.full
 			u.shield += d.Ward * u.full
+			light[s] = max(light[s], d.Mend)
 			u.next = d.Daze
 			u.shown[0] = round(u.hp)
 			grid[u.pos] = int8(n)
@@ -195,7 +233,14 @@ func Fight(teams [2][]Placed, film *Film) Result {
 		u.hide = 15 // out of sight, or the lone jumper falls before its first blow
 	}
 	var hurt, heal [16]float64
-	res := Result{Win: -1}
+	res = Result{Win: -1}
+	defer func() {
+		for i := range n {
+			if us[i].kind == Boss {
+				res.Boss = max(us[i].hp, 0) / us[i].full
+			}
+		}
+	}()
 	hit := func(i, v int, x float64) float64 {
 		u, edge := &us[i], 0
 		t := &us[v]
@@ -204,13 +249,50 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			edge = 1
 		} else if prey[t.el] == u.el {
 			x *= 0.5
+			if u.has(Brave) {
+				x *= brave / 0.5
+			}
 			edge = -1
+		}
+		if u.has(Rage) && u.hp < u.full/2 {
+			x *= rage
 		}
 		x *= t.take
 		hurt[v] += x
 		res.Struck[u.side] += x
 		note(Hit, i, v, round(x), edge)
 		return x
+	}
+	// great is what the boss does now and then instead of a blow.
+	great := func(i, mark, t int) {
+		u := &us[i]
+		move := (u.great/charge - 1) % 3
+		u.great += charge
+		u.next = t + 10
+		blow := func(v int, x float64) {
+			x *= us[v].take
+			hurt[v] += x
+			res.Struck[u.side] += x
+			note(Great, i, v, round(x), move)
+		}
+		far := mark
+		for j := range n {
+			v := &us[j]
+			if v.side == u.side || v.hp <= 0 || v.hide > t {
+				continue
+			}
+			if move == Flames && (j == mark || dist[v.pos][us[mark].pos] == 1) {
+				blow(j, u.pow)
+			}
+			if dist[v.pos][u.pos] > dist[us[far].pos][u.pos] {
+				far = j
+			}
+		}
+		if move == Bolt {
+			blow(far, 1.5*u.pow)
+		} else if move == Slam {
+			blow(mark, 2*u.pow)
+		}
 	}
 	for t := 0; t < Limit; t++ {
 		res.Ticks, now = t, t
@@ -246,6 +328,10 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			if mark < 0 {
 				continue
 			}
+			if u.kind == Boss && t >= u.great {
+				great(i, mark, t)
+				continue
+			}
 			v := &us[mark]
 			if dist[u.pos][v.pos] > u.reach {
 				if u.root <= t {
@@ -262,6 +348,9 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			wait := 10.0
 			if tr[u.side][Wind] > 1 {
 				wait /= 1.15
+			}
+			if u.has(Haste) && t < hasty {
+				wait /= haste
 			}
 			if u.slow > t {
 				wait *= 1.3
@@ -303,7 +392,7 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			case 6 + Water:
 				if u.hits%3 == 0 {
 					for _, p := range near[v.pos] {
-						if grid[p] < 0 && dist[p][u.pos] == 2 {
+						if v.kind != Boss && grid[p] < 0 && dist[p][u.pos] == 2 {
 							grid[v.pos] = -1
 							v.pos = p
 							grid[p] = int8(mark)
@@ -377,6 +466,22 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			}
 		}
 		hurt = boom
+		for i := range n { // the light comes when the first of a team is down to half its health
+			u := &us[i]
+			if light[u.side] == 0 || u.hp <= 0 || u.hp >= u.full/2 {
+				continue
+			}
+			note(Bless, i, i, 0, 0)
+			for j := range n {
+				if w := &us[j]; w.side == u.side && w.hp > 0 {
+					heal[j] += light[u.side] * w.full
+					if x := round(min(light[u.side]*w.full, w.full-w.hp)); x > 0 {
+						note(Heal, j, j, x, 0)
+					}
+				}
+			}
+			light[u.side] = 0
+		}
 		if alive[0] == 0 || alive[1] == 0 {
 			if alive[0] > 0 {
 				res.Win = 0
