@@ -192,6 +192,43 @@ test("the shop: change it once, merge, and Marin keeps a card", async ({ page })
   await expect(page.locator(".rounds .label")).toContainText("รอบ 3/8");
 });
 
+test("the signs stay inside the cards, however full the shop is", async ({ page }) => {
+  test.setTimeout(60000);
+  await open(page);
+  await solo(page, 1);
+  await draft(page);
+  await page.getByRole("button", { name: "พร้อมสู้!" }).click();
+  await page.getByRole("button", { name: "ข้าม" }).click();
+  await expect(page.locator(".shop .dragonCard")).toHaveCount(5);
+  for (const [width, height] of [[320, 640], [390, 760], [768, 1024], [900, 800], [1080, 800], [1280, 800], [1920, 1080]]) {
+    await page.setViewportSize({ width, height });
+    // The shop of someone behind has 8 cards: copies stand in for the other 3, each with the longest words.
+    const out = await page.evaluate(() => {
+      const shop = document.querySelector(".shop")!;
+      const spill = () =>
+        [...shop.querySelectorAll(".dragonCard")].filter((c) => {
+          const r = c.getBoundingClientRect();
+          const life = document.createRange();
+          life.selectNodeContents(c.querySelector("small")!);
+          return [...c.querySelectorAll(".tag"), life].some((t) => {
+            const q = t.getBoundingClientRect();
+            return !q.width || q.left < r.left - 0.5 || q.right > r.right + 0.5;
+          });
+        }).length;
+      const words = [...shop.querySelectorAll(".tag:last-child > span")];
+      const was = words.map((w) => w.textContent);
+      words.forEach((w) => (w.textContent = "ป้องกัน"));
+      const five = spill();
+      const more = [0, 1, 2].map((i) => shop.appendChild(shop.children[i].cloneNode(true)));
+      const eight = spill();
+      more.forEach((m) => m.remove());
+      words.forEach((w, i) => (w.textContent = was[i]));
+      return { five, eight };
+    });
+    expect(out, `${width}x${height}`).toEqual({ five: 0, eight: 0 });
+  }
+});
+
 test("a power card is chosen before round 3, and stays", async ({ page }) => {
   test.setTimeout(60000);
   await open(page);

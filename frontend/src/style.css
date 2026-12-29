@@ -286,7 +286,7 @@ main:has(.home) { max-width: 1560px; }
 .store.shut { translate: -50% 60px; opacity: 0; visibility: hidden; }
 @keyframes storeUp { from { transform: translateY(64px) scale(.96); opacity: 0; } }
 .store header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; } .store h2 { font-size: 20px; color: var(--accent); } .store .tell { flex: 1; }
-.store .cards { padding-top: 7px; } .store .dragon { aspect-ratio: 1.42; } .store .cards:has(> :nth-child(6)) { gap: 9px; } .store .cards:has(> :nth-child(6)) .dragonCard b span { display: none; } .store .round { min-height: 38px; width: 38px; } .store .dragonCard small { font-size: 12px; } .store .deeds { flex-direction: column; justify-content: center; align-items: stretch; gap: 12px; } .store .deeds > * { flex: none; }
+.store .cards { padding-top: 7px; } .store .dragon { aspect-ratio: 1.42; } .store .cards:has(> :nth-child(6)) { gap: 9px; } .store .cards:has(> :nth-child(6)) .dragonCard b span { display: none; } .store .cards:has(> :nth-child(6)) .tag { padding: 2px; border-radius: 50%; } .store .cards:has(> :nth-child(6)) .tag > span { display: none; } .store .cards:has(> :nth-child(6)) .tag .icon { width: 13px; height: 13px; } .store .round { min-height: 38px; width: 38px; } .store .dragonCard small { font-size: 12px; } .store .deeds { flex-direction: column; justify-content: center; align-items: stretch; gap: 12px; } .store .deeds > * { flex: none; }
 .play { --dock: 74px; }
 
 /* The dock */
@@ -447,6 +447,7 @@ time.hurry { background: #d6453a; animation: tick .5s infinite alternate; }
 .pairs .gift i { place-items: center; background: linear-gradient(var(--g), var(--deep)); color: #fff; box-shadow: none; } .pairs .gift .icon { width: 28px; height: 28px; } .pairs .gift b { color: #ffe7a0; }
 .cardsBook li { --c: #d9ae5a; padding-block: 3px; }
 
+@media (min-width: 761px) and (max-width: 880px) { .store .tag { padding: 2px; border-radius: 50%; } .store .tag > span { display: none; } .store .tag .icon { width: 13px; height: 13px; } .store .cards:has(> :nth-child(6)) .dragonCard small { font-size: 9.5px; letter-spacing: -.3px; } }
 @media (min-width: 761px) and (max-width: 1080px) {
   .play { grid-template-columns: 60px minmax(0, 1fr) 150px; }
   .pairs p, .ranks small, .rounds .label { display: none; }
@@ -511,7 +512,7 @@ time.hurry { background: #d6453a; animation: tick .5s infinite alternate; }
   .cast.small { bottom: auto; top: 110px; width: 100px; }
 }
 @media (max-width: 760px) and (max-height: 700px) { .shop .dragon, .market .dragon { aspect-ratio: 1.55; } .market .dragonCard small { font-size: 9.5px; } .market .sprite { inset: auto 20% 0; } .market .cards { row-gap: 8px; } .scout b { white-space: nowrap; } .bench { margin-bottom: 3px; } .market { padding-bottom: 8px; } .home { grid-template-rows: auto minmax(120px, 1fr) auto auto; gap: 6px; } .home .panel { padding: 8px; gap: 6px; } .stage { min-height: 220px; } .board { width: 88%; } }
-@media (max-width: 359px) { nav > strong { display: none; } nav { justify-content: end; } .ranks img { width: 22px; } .ranks u { font-size: 10.5px; letter-spacing: -.4px; } }
+@media (max-width: 359px) { .shop .dragonCard small { font-size: 9.5px; letter-spacing: -.3px; } nav > strong { display: none; } nav { justify-content: end; } .ranks img { width: 22px; } .ranks u { font-size: 10.5px; letter-spacing: -.4px; } }
 @media (prefers-reduced-motion: reduce) {
   .store { animation: none; transition: none; }
   .power, .turning, .beams, .motes, .sheen { animation: none; }
