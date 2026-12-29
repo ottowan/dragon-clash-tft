@@ -9,6 +9,7 @@ cd frontend && npm test                 # ตัวอ่านฉากสู�
 cd frontend && npm run test:e2e         # เล่นจริงในเบราว์เซอร์ (ต้องเปิดเกมก่อน)
 ```
 
+- สเปกฉบับเต็ม: [docs/specification.md](docs/specification.md)
 - กติกา: `backend/internal/game/rules.go`, `game.go` / การสู้: `fight.go` / บอท: `bot.go`
 - หน้าจอ: `Play.tsx` (ร้าน ลากวาง) `Arena.tsx` (ฉากสู้) `Board.tsx` (สนาม)
 - `Kind` 0-5 คือมังกร 6-11 คือนักเวทย์ (Ember Marin Sylvan Zephyr Sol Nyx) Marin กับ Sol ใช้ท่าร่ายเวทเดิมใน `public/heroes` ส่วน Ember ถือค้อนสองมือ Sylvan ถือโล่ใหญ่สองมือ Zephyr ถือดาบคู่ Nyx ถือมีดสั้นคู่ (ไฟล์ `*-arms-*` ต้นฉบับอยู่ใน `art/source`) ผู้เล่นเลือกสกิลประจำทีมแทนตัวละคร
