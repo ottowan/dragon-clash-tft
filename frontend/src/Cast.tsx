@@ -32,7 +32,7 @@ export function Cast({ g, me, fight, name }: { g: Game; me: number; fight?: Batt
   const head = queue[0];
   useEffect(() => {
     if (!head) return;
-    play("cast");
+    play(`cast${head.kind as 0 | 1 | 2 | 3 | 4 | 5}`, { loud: head.small ? 0.5 : 1 });
     const id = setTimeout(() => line((a) => a.slice(1)), LENGTH);
     return () => clearTimeout(id);
   }, [head]);

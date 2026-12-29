@@ -1,8 +1,9 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Board, sheet, stand, usePhone } from "./Board";
 import { Dragon, type Move } from "./Dragon";
 import { heroes } from "./heroes";
-import { BOOM, CELLS, DIE, grade, HIT, kinds, LEAP, numbers, recent, scene, settle, spread } from "./rules";
+import { cues } from "./cues";
+import { BOOM, CELLS, grade, HIT, kinds, LEAP, numbers, recent, scene, settle, spread } from "./rules";
 import { play } from "./sound";
 import type { Battle } from "./types";
 
@@ -27,12 +28,15 @@ export function Arena({ b, me, tick }: { b: Battle; me: number; tick: number }) 
     now = Math.max(0, tick);
   const held = (until: number) => tick >= 0 && until > now;
   const over = tick >= b.Long / 100;
+  const track = useMemo(() => cues(b, side), [b, side]),
+    heard = useRef(tick - 1);
   const at = (cell: number) => spot(side ? CELLS - 1 - cell : cell);
   useEffect(() => {
-    const fresh = b.Log.filter((e) => e[0] === tick);
-    if (fresh.some((e) => e[1] === DIE)) play("fall");
-    else if (tick % 4 === 0 && fresh.some((e) => e[1] === HIT && b.Actors[e[2]].Age > 1)) play("blow");
-  }, [b, tick]);
+    // A page that was away for a while does not play all it missed at once.
+    const from = Math.max(heard.current, tick - 4);
+    heard.current = tick;
+    for (const c of track) if (c.t > from && c.t <= tick) play(c.name, { ...c, pan: c.who < 0 ? 0 : (at(units[c.who].cell).x - 50) / 70 });
+  });
   const ours = new Set(units.filter((u, i) => u.dead < 0 && b.Actors[i].Side === side).map((u) => (side ? CELLS - 1 - u.cell : u.cell)));
   const theirs = new Set(units.filter((u, i) => u.dead < 0 && b.Actors[i].Side !== side).map((u) => (side ? CELLS - 1 - u.cell : u.cell)));
   // Health bars and numbers lie above all the fighters and make way for each other.

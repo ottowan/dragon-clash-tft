@@ -120,13 +120,17 @@ function Mini({ d }: { d: { Kind: number; Age: number } }) {
   );
 }
 
-function Clock({ g, offset }: { g: Game; offset: number }) {
+function Clock({ g, offset, mine }: { g: Game; offset: number; mine?: boolean }) {
   const read = () => Math.max(0, Math.min(99, Math.ceil((g.Deadline - Date.now() - offset) / 1000)));
   const [left, set] = useState(read);
   useEffect(() => {
     const id = setInterval(() => set(Math.max(0, Math.min(99, Math.ceil((g.Deadline - Date.now() - offset) / 1000)))), 250);
     return () => clearInterval(id);
   }, [g.Deadline, offset]);
+  const hurry = !!mine && left > 0 && left <= 5;
+  useEffect(() => {
+    if (hurry) play("hurry", { pitch: 1 + (5 - left) * 0.07 });
+  }, [hurry, left]);
   return (
     <time className={left <= 5 ? "hurry" : ""} aria-label={`เหลือ ${left} วินาที`}>
       {left}
@@ -138,7 +142,7 @@ function Say({ g, offset, children, mine }: { g: Game; offset: number; children:
   return (
     <p className={"say" + (mine ? " mine" : "")} role="status">
       <span>{children}</span>
-      <Clock g={g} offset={offset} />
+      <Clock g={g} offset={offset} mine={mine} />
     </p>
   );
 }
@@ -226,7 +230,7 @@ function Draft({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me:
         )}
         <div className="deeds">
           {turn && stuck ? (
-            <button className="go" disabled={!p.Team.some((d) => d.ID === drop)} onClick={() => act("free", { Index: drop })}>
+            <button className="go" disabled={!p.Team.some((d) => d.ID === drop)} onClick={() => (act("free", { Index: drop }), play("free"))}>
               ปล่อยตัวนี้
             </button>
           ) : (
@@ -286,6 +290,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
       if (peek) return;
       if (team.length < 2) return tell("ต้องมีนักสู้อย่างน้อย 1 ตัว");
       act("free", { Index: id });
+      play("free");
       return select(-1);
     }
     const to = +where,
@@ -295,7 +300,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     if (!other && to < SLOTS && d.At >= SLOTS && onField >= g.Cap) return tell(`รอบนี้ลงสนามได้ ${g.Cap} ตัว ลากไปทับตัวอื่นเพื่อสลับแทน`);
     setGuess({ was, team: team.map((x) => (x === d ? { ...x, At: to } : x === other ? { ...x, At: d.At } : x)) });
     act("move", { Index: id, To: to });
-    play("pick");
+    play("place");
     select(-1);
   }
   function tap(id: number) {
@@ -503,7 +508,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
           </div>
           {p.Left > 0 && (
             <div className="deeds">
-              <button className="magic deal" disabled={!p.Rerolls || p.Shop.some((o) => o.By >= 0)} onClick={() => (act("reroll"), choose(-1))}>
+              <button className="magic deal" disabled={!p.Rerolls || p.Shop.some((o) => o.By >= 0)} onClick={() => (act("reroll"), play("deal"), choose(-1))}>
                 เปลี่ยนร้าน
                 <small>เหลือ {p.Rerolls} ครั้ง</small>
               </button>
@@ -560,9 +565,9 @@ function Fight({ g, me, offset, act, name, told }: { g: Game; me: number; offset
     even = b.Winner < 0;
   useEffect(() => {
     if (!over) return;
-    play(won ? "win" : "lose");
+    play(won ? "win" : even ? "draw" : "lose");
     told(g.Round);
-  }, [over, won, told, g.Round]);
+  }, [over, won, even, told, g.Round]);
   return (
     <>
       <div className="field">
@@ -597,7 +602,7 @@ function Fight({ g, me, offset, act, name, told }: { g: Game; me: number; offset
 
 function Over({ g, me, host, name, send, leave }: { g: Game; me: number; host: boolean; name: (i: number) => string; send: Send; leave: () => void }) {
   const won = g.Winners.includes(me);
-  useEffect(() => play(won ? "win" : "lose"), [won]);
+  useEffect(() => play(won ? "champion" : "lose"), [won]);
   const best = g.Winners[0],
     star = [...g.Players[best].Team].sort((a, b) => b.Age - a.Age)[0];
   return (

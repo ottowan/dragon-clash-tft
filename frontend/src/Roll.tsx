@@ -28,7 +28,7 @@ export function Roll({ g, me, offset, name, end }: { g: Game; me: number; offset
   useEffect(() => {
     let at = 0;
     const ids = STEPS.map((long, k) => {
-      const id = setTimeout(() => (go(k + 1), play("tap")), start + at - Date.now());
+      const id = setTimeout(() => (go(k + 1), play("roll", { pitch: 1 + k * 0.05 })), start + at - Date.now());
       at += long;
       return id;
     });

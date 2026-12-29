@@ -9,7 +9,7 @@ import { Modal } from "./Modal";
 import Play from "./Play";
 import { uid } from "./rules";
 import { Sky } from "./Sky";
-import { play, sound, wake } from "./sound";
+import { play, sound, wake, type Tune } from "./sound";
 import type { Emote, Room, Send } from "./types";
 
 type Session = { Code: string; Token: string; Name?: string; Avatar?: number; Pace?: number };
@@ -84,6 +84,7 @@ export default function App() {
         if (d.Emote) {
           const emote: Emote = { ...d.Emote, id: ++emoteId };
           react((a) => [...a.filter((x) => x.Seat !== emote.Seat), emote]);
+          play(emote.Kind as Tune); // each has a sound of its own name
           setTimeout(() => react((a) => a.filter((x) => x.id !== emote.id)), 2600);
         } else if (d.Queue) queue(d.Queue);
         else if (d.Matched) {
