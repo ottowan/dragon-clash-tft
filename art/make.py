@@ -123,6 +123,48 @@ def mages():
         im.crop((round(x - w / 2), round(y - 215), round(x + w / 2), round(y - 215 + h))).resize((240, 312), Image.LANCZOS).save(OUT / "splash" / f"{name}-card.webp", quality=86, method=6)
 
 
+# Where something of the boss shines, by pose: boxes on the painting.
+GLOW = {
+    "stand": [(150, 530, 345, 680), (415, 30, 720, 330)],
+    "roar": [(385, 120, 700, 420), (1010, 325, 1200, 450)],
+    "down": [(200, 370, 480, 560), (940, 600, 1140, 720)],
+}
+
+
+def boss():
+    """The rainbow dragon, painted on plain grey: only the grey that hangs together in large pieces is taken away."""
+    for k in ["stand", "roar", "down"]:
+        a = np.asarray(Image.open(HERE / "source" / f"boss-{k}.png").convert("RGB")).astype(np.float32)
+        a0 = a.copy()
+        back = np.median(a[:12].reshape(-1, 3), 0)
+        off = np.abs(a - back).max(-1)
+        plain = np.ptp(a, axis=-1) < 14
+        grey = (off < 13) | (plain & (off < 42) & (a.mean(-1) < back.mean()) & (k == "down"))  # it lies on a soft shadow
+        grey = cv2.morphologyEx(grey.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3)))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(grey, connectivity=4)
+        out = np.isin(lab, [i for i in range(1, n) if st[i][4] > 260])
+        n, lab, st, _ = cv2.connectedComponentsWithStats((~out).astype(np.uint8), connectivity=8)
+        solid = np.isin(lab, [i for i in range(1, n) if st[i][4] > 400]).astype(np.uint8)
+        smooth = (cv2.GaussianBlur(solid.astype(np.float32), (0, 0), 1.6) > 0.56).astype(np.float32)
+        al = cv2.GaussianBlur(smooth, (0, 0), 0.8)
+        rim = (al > 0) & (al < 0.98)
+        a[rim] = np.clip((a[rim] - (1 - al[rim])[:, None] * back) / np.maximum(al[rim], 0.4)[:, None], 0, 255)
+        # the light round its crystals and horns melts into the air; the dark outline keeps it out of the body
+        tint = np.ptp(a0, axis=-1)
+        soft = (off < 80) & (a0.mean(-1) > back.mean() - 6)
+        box = np.zeros(out.shape, bool)
+        for x0, y0, x1, y1 in GLOW[k]:
+            box[y0:y1, x0:x1] = True
+        n, lab, st, _ = cv2.connectedComponentsWithStats((out | (soft & box)).astype(np.uint8), connectivity=4)
+        halo = np.isin(lab, np.unique(lab[out])) & ~out & box
+        lit = np.clip((off + tint - 14) / 150, 0, 0.6)
+        a[halo] = np.clip(back + (a0[halo] - back) / np.maximum(lit[halo], 0.25)[:, None], 0, 255)
+        al = np.where(halo, lit, al)
+        im = Image.fromarray(np.dstack([a, al * 255]).astype(np.uint8))
+        # all three on the same sheet, so that nothing jumps when one follows the other
+        im.crop((20, 40, 1324, 756)).resize((1040, round(716 * 1040 / 1304)), Image.LANCZOS).save(OUT / "splash" / f"boss-{k}.webp", quality=88, method=6)
+
+
 R = np.random.default_rng(11)
 
 
@@ -221,5 +263,5 @@ def floor():
 
 if __name__ == "__main__":
     (OUT / "splash").mkdir(exist_ok=True)
-    for f in [dragons, mages, scene, floor] if len(sys.argv) < 2 else [globals()[n] for n in sys.argv[1:]]:
+    for f in [dragons, mages, boss, scene, floor] if len(sys.argv) < 2 else [globals()[n] for n in sys.argv[1:]]:
         f()
