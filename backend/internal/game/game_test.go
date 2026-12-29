@@ -147,7 +147,7 @@ func TestMoves(t *testing.T) {
 	for k := range 5 {
 		g.add(p, Card{k, 1})
 	}
-	if p.fielded() != 3 || p.Team[3].At != 15 || p.Team[4].At != 16 {
+	if p.fielded() != 3 || p.Team[3].At != Slots || p.Team[4].At != Slots+1 {
 		t.Fatalf("places: %+v", p.Team)
 	}
 	a, b := p.Team[0], p.Team[3]
@@ -155,12 +155,12 @@ func TestMoves(t *testing.T) {
 		t.Fatal("a fourth dragon entered a board for three")
 	}
 	must(g.Move(0, b.ID, a.At))
-	if p.Team[3].At != a.At || p.Team[0].At != 15 {
+	if p.Team[3].At != a.At || p.Team[0].At != Slots {
 		t.Fatal("no swap")
 	}
-	must(g.Move(0, b.ID, 17))
+	must(g.Move(0, b.ID, Slots+2))
 	must(g.Move(0, a.ID, 14))
-	if g.Move(0, a.ID, 18) == nil || g.Move(0, 999, 3) == nil || g.Move(1, a.ID, 3) == nil {
+	if g.Move(0, a.ID, Slots+Bench) == nil || g.Move(0, 999, 3) == nil || g.Move(1, a.ID, 3) == nil {
 		t.Fatal("impossible move")
 	}
 	g.add(p, Card{0, 1}) // merges with the first one, wherever it stands
@@ -174,6 +174,24 @@ func TestMoves(t *testing.T) {
 	must(g.Free(0, p.Team[1].ID))
 	if len(p.Team) != 4 {
 		t.Fatal("not let go")
+	}
+}
+
+func TestMergingStaysPut(t *testing.T) {
+	g := New([]int{Ember, Nyx}, rand.New(rand.NewPCG(1, 1)))
+	g.Phase, g.Round = "plan", 1
+	p := &g.Players[0]
+	g.add(p, Card{0, 1})
+	must(g.Move(0, p.Team[0].ID, 26))
+	g.add(p, Card{0, 1})
+	if len(p.Team) != 1 || p.Team[0].Age != 2 || p.Team[0].At != 26 {
+		t.Fatalf("moved by itself: %+v", p.Team)
+	}
+	g.add(p, Card{1, 1})
+	must(g.Move(0, p.Team[1].ID, Slots))
+	g.add(p, Card{1, 1})
+	if len(p.Team) != 2 || p.Team[1].At >= Slots {
+		t.Fatalf("left on the bench: %+v", p.Team)
 	}
 }
 
@@ -230,5 +248,61 @@ func TestBehindGetsABetterShop(t *testing.T) {
 	g.begin(3)
 	if len(g.Players[0].Shop) != 5 || len(g.Players[1].Shop) != 5 || len(g.Players[2].Shop) != 8 {
 		t.Fatal("help goes to whoever is two stars behind")
+	}
+}
+
+func TestShieldAndSwords(t *testing.T) {
+	// Sylvan's shield turns a dragon's eye from its weaker neighbour, who stands just as near.
+	front := func(kind, age, at int) Placed { return Placed{Card: Card{kind, age}, At: at} }
+	film := &Film{}
+	Fight([2][]Placed{{front(6+Earth, 3, 3), front(6+Water, 1, 4)}, {front(Water, 3, 3)}}, film)
+	held := -1
+	for _, e := range film.Log {
+		if e[1] == Hold && e[2] == 0 {
+			held = e[0]
+		}
+		if e[1] == Hit && e[2] == 2 && held >= 0 && e[0] > held && e[0] < held+15 && e[3] != 0 {
+			t.Fatalf("at %d it hit %d though Sylvan held its eye since %d", e[0], e[3], held)
+		}
+	}
+	if held < 0 {
+		t.Fatal("Sylvan never hit")
+	}
+	// Zephyr alone with one enemy lands both swords on it.
+	film = &Film{}
+	Fight([2][]Placed{{front(6+Wind, 1, 3)}, {front(6+Water, 1, 3)}}, film)
+	blows := map[int]int{}
+	for _, e := range film.Log {
+		if e[1] == Hit && e[2] == 0 {
+			blows[e[0]]++
+		}
+	}
+	if len(blows) == 0 {
+		t.Fatal("Zephyr never hit")
+	}
+	for at, n := range blows {
+		if n != 2 {
+			t.Fatalf("%d blows at %d, not two", n, at)
+		}
+	}
+}
+
+func TestJumpersAreOutOfSight(t *testing.T) {
+	for _, kind := range []int{Wind, 6 + Dark} {
+		film := &Film{}
+		Fight([2][]Placed{{{Card: Card{kind, 2}, At: 3}, {Card: Card{Earth, 3}, At: 10}}, {{Card: Card{Light, 2}, At: 24}, {Card: Card{Water, 2}, At: 17}}}, film)
+		leapt, struck := false, false
+		for _, e := range film.Log {
+			leapt = leapt || e[1] == Leap && e[2] == 0
+			if e[1] == Hit && e[3] == 0 {
+				if e[0] < 15 {
+					t.Fatalf("kind %d was hit at %d, while out of sight", kind, e[0])
+				}
+				struck = true
+			}
+		}
+		if !leapt || !struck {
+			t.Fatalf("kind %d: leapt %v, later hit %v", kind, leapt, struck)
+		}
 	}
 }

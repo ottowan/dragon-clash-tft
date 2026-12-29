@@ -6,20 +6,23 @@ const AGES = ["", "เด็ก", "วัยรุ่น", "เต็มวั�
 export const isMage = (kind: number) => kind > 5;
 /** Dragons grow up, mages earn stars. */
 export const grade = (d: { Kind: number; Age: number }) => (isMage(d.Kind) ? `${d.Age} ดาว` : AGES[d.Age]);
-export const SLOTS = 15;
-export const BENCH = 3;
+/** Each side has 4 rows of 7 cells, front row first; then come the seats of the bench. */
+export const COLS = 7;
+export const SLOTS = 28;
+export const CELLS = 2 * SLOTS;
+export const BENCH = 5;
 /** Same order as on the server: a dragon of each element, then the mages. */
 export const kinds = [
   { name: "ไฟ", reach: 2, does: "เผาต่อเนื่อง 3 วินาที" },
   { name: "น้ำ", reach: 3, does: "ทำให้เป้าหมายตีช้าลง" },
   { name: "ดิน", reach: 1, does: "หนังหนา เจ็บน้อยลง 20%" },
-  { name: "ลม", reach: 1, does: "เริ่มสู้แล้วโดดไปหลังศัตรู" },
+  { name: "ลม", reach: 1, does: "โดดไปหลังศัตรู หายตัว 1.5 วิ" },
   { name: "แสง", reach: 3, does: "ตีไปฮีลเพื่อนที่เจ็บสุดไป" },
   { name: "มืด", reach: 2, does: "ดูดเลือดจากที่ตีได้" },
   { name: heroes[0].name, reach: 1, does: "ตอนล้มระเบิดใส่ศัตรูรอบตัว" },
   { name: heroes[1].name, reach: 1, does: "ตีครบทุก 3 ครั้ง ดันศัตรูถอย" },
-  { name: heroes[2].name, reach: 3, does: "รัดเป้าหมายไม่ให้เดิน" },
-  { name: heroes[3].name, reach: 3, does: "ตีพร้อมกัน 2 ตัว" },
+  { name: heroes[2].name, reach: 1, does: "โล่ดึงตัวที่โดนตีให้หันมาตีตัวเอง" },
+  { name: heroes[3].name, reach: 1, does: "ดาบคู่ ฟัน 2 ตัว หรือตัวเดียว 2 ครั้ง" },
   { name: heroes[4].name, reach: 1, does: "เริ่มสู้แล้วให้โล่เพื่อนที่ยืนติดกัน" },
   { name: heroes[5].name, reach: 1, does: "โดดหาตัวเลือดน้อยสุด หายตัว 1.5 วิ" },
 ] as const;

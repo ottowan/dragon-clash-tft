@@ -10,7 +10,7 @@ var ErrMove = errors.New("not allowed")
 
 type Dragon struct {
 	ID, Kind, Age int
-	At            int // 0-14 on the board, front row first; 15-17 on the bench; -1 hidden from rivals
+	At            int // 0-27 on the board, front row first; 28-32 on the bench; -1 hidden from rivals
 	HP, Pow       int
 }
 
@@ -188,7 +188,7 @@ func (p *Player) spot(kind, limit int) int {
 	if p.fielded() < limit {
 		row := min(reach[kind]-1, 2)
 		for _, r := range []int{row, 1, 2, 0} {
-			for _, c := range []int{2, 1, 3, 0, 4} {
+			for _, c := range []int{3, 2, 4, 1, 5, 0, 6} {
 				if p.on(r*Cols+c) < 0 {
 					return r*Cols + c
 				}
@@ -226,14 +226,16 @@ func (g *Game) add(p *Player, c Card) {
 	p.settle(caps[g.Round])
 }
 
-// settle merges pairs, keeping the better place, and works the numbers out again.
+// settle merges pairs, where the first one was put or else on the board, and works the numbers out again.
 func (p *Player) settle(limit int) {
 again:
 	for i := range p.Team {
 		for j := i + 1; j < len(p.Team); j++ {
 			a, b := &p.Team[i], &p.Team[j]
 			if a.Kind == b.Kind && a.Age == b.Age && a.Age < 3 {
-				a.At = min(a.At, b.At)
+				if a.At >= Slots {
+					a.At = min(a.At, b.At)
+				}
 				a.Age++
 				p.Team = slices.Delete(p.Team, j, j+1)
 				goto again

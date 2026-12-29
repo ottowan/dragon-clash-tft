@@ -3,7 +3,7 @@ package game
 import "math/rand/v2"
 
 const (
-	Rows, Cols                            = 6, 5
+	Rows, Cols                            = 8, 7
 	Cells                                 = Rows * Cols
 	Limit                                 = 200 // tenths of a second
 	Fire, Water, Earth, Wind, Light, Dark = 0, 1, 2, 3, 4, 5
@@ -13,7 +13,7 @@ var baseHP, basePow = [4]float64{0, 100, 200, 360}, [4]float64{0, 20, 40, 70}
 
 // Kinds 0-5 and 6-11 follow the elements:
 // six dragons (fire, water, earth, wind, light, dark), then the mages Ember, Marin, Sylvan, Zephyr, Sol and Nyx.
-var reach = [12]int{2, 3, 1, 1, 3, 2, 1, 1, 3, 3, 1, 1}
+var reach = [12]int{2, 3, 1, 1, 3, 2, 1, 1, 1, 1, 1, 1}
 var prey = [6]int{Wind, Fire, Water, Earth, Dark, Light}
 
 var dist [Cells][Cells]int
@@ -39,7 +39,7 @@ func init() {
 type Card struct{ Kind, Age int }
 type Placed struct {
 	Card
-	At   int     // 0-14: row from the front * 5 + column
+	At   int     // 0-27: row from the front * 7 + column
 	Bump float64 // extra health: own element
 	Daze int     // Nyx: tenths of a second before it wakes up
 	Ward float64 // Sylvan's shield
@@ -47,7 +47,7 @@ type Placed struct {
 type unit struct {
 	kind, el, age, side, pos, reach, next, hits int
 	hp, full, shield, pow, burn, take           float64
-	slow, root, burning, hide                   int
+	slow, root, burning, hide, foe              int
 	froze                                       bool
 	shown                                       [2]int
 }
@@ -80,14 +80,14 @@ const (
 )
 
 // strength evens the kinds out; it was found by letting bots play.
-var strength = [12]float64{1.02, 0.93, 1.0, 1.18, 0.78, 0.93, 1.05, 1.14, 0.89, 1.02, 0.98, 1.09}
+var strength = [12]float64{1.02, 0.93, 1.0, 1.18, 0.8, 0.94, 1.04, 1.13, 1.12, 1.01, 0.98, 1.09}
 
 func cell(side, at int) int {
 	r, c := at/Cols, at%Cols
 	if side == 0 {
-		return (3+r)*Cols + c
+		return (Rows/2+r)*Cols + c
 	}
-	return (2-r)*Cols + 4 - c
+	return (Rows/2-1-r)*Cols + Cols - 1 - c
 }
 func traits(t []Placed) (n [6]int) {
 	for _, d := range t {
@@ -156,7 +156,7 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			film.Actors = append(film.Actors, Actor{u.side, u.kind, u.age, u.pos, round(u.hp), round(u.shield), u.next})
 		}
 	}
-	// Wind leaps behind the enemy, the shadow to whoever is weakest.
+	// Wind leaps behind the enemy, the shadow to whoever is weakest; neither can be aimed at for a moment.
 	for i := range n {
 		u := &us[i]
 		if u.kind != Wind && u.kind != 6+Dark {
@@ -168,7 +168,7 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			if v.side == u.side {
 				continue
 			}
-			val := float64(dist[cell(u.side, 2)][v.pos])*1000 - v.hp
+			val := float64(dist[cell(u.side, Cols/2)][v.pos])*1000 - v.hp
 			if u.kind == 6+Dark {
 				val = -v.hp
 			}
@@ -181,7 +181,7 @@ func Fight(teams [2][]Placed, film *Film) Result {
 		}
 		to, far := -1, -1
 		for _, p := range near[us[mark].pos] {
-			if d := dist[p][cell(u.side, 2)]; grid[p] < 0 && d > far {
+			if d := dist[p][cell(u.side, Cols/2)]; grid[p] < 0 && d > far {
 				to, far = p, d
 			}
 		}
@@ -192,9 +192,7 @@ func Fight(teams [2][]Placed, film *Film) Result {
 			note(Leap, i, to, 0, 0)
 			u.next += 6
 		}
-		if u.kind == 6+Dark {
-			u.hide = 15
-		}
+		u.hide = 15 // out of sight, or the lone jumper falls before its first blow
 	}
 	var hurt, heal [16]float64
 	res := Result{Win: -1}
@@ -241,6 +239,9 @@ func Fight(teams [2][]Placed, film *Film) Result {
 				if d := float64(dist[u.pos][v.pos]) + v.hp*1e-5; d < best {
 					mark, best = j, d
 				}
+			}
+			if u.root > t && us[u.foe].hp > 0 { // Sylvan's shield has its eye
+				mark = u.foe
 			}
 			if mark < 0 {
 				continue
@@ -313,7 +314,7 @@ func Fight(teams [2][]Placed, film *Film) Result {
 					v.next = max(v.next, t+4)
 				}
 			case 6 + Earth:
-				v.root = t + 15
+				v.root, v.foe = t+15, i
 				note(Hold, i, mark, 15, 2)
 			case 6 + Wind:
 				k, b := -1, 99
@@ -322,9 +323,10 @@ func Fight(teams [2][]Placed, film *Film) Result {
 						k, b = j, dist[u.pos][w.pos]
 					}
 				}
-				if k >= 0 {
-					hit(i, k, x)
+				if k < 0 { // nobody else near: both swords on one
+					k = mark
 				}
+				hit(i, k, x)
 			}
 			if u.el == Water && tr[u.side][Water] > 1 && !u.froze {
 				u.froze = true
@@ -433,7 +435,7 @@ func step(grid *[Cells]int8, from, to, reach int) int {
 
 // sensible puts short-ranged dragons in front and long-ranged ones behind.
 func sensible(t []Card, rng *rand.Rand) []Placed {
-	var used [15]bool
+	var used [Slots]bool
 	out := make([]Placed, len(t))
 	for i, d := range t {
 		row := 0
@@ -455,7 +457,7 @@ func sensible(t []Card, rng *rand.Rand) []Placed {
 	return out
 }
 func anywhere(t []Card, rng *rand.Rand) []Placed {
-	p := rng.Perm(15)
+	p := rng.Perm(Slots)
 	out := make([]Placed, len(t))
 	for i, d := range t {
 		out[i] = Placed{Card: d, At: p[i]}

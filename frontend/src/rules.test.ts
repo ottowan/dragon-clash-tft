@@ -39,5 +39,5 @@ test("elements and merging", () => {
   expect(counts([{ Kind: 0 }, { Kind: 6 }, { Kind: 11 }])).toEqual([2, 0, 0, 0, 0, 1]);
   const d = { ID: 1, Kind: 2, Age: 1, At: 0, HP: 1, Pow: 1 };
   expect([merges([d], { Kind: 2, Age: 1 }), merges([d], { Kind: 8, Age: 1 }), merges([{ ...d, Age: 3 }], { Kind: 2, Age: 3 })]).toEqual([true, false, false]);
-  expect(full(Array(6).fill(d), 3)).toBe(true);
+  expect([full(Array(7).fill(d), 3), full(Array(8).fill(d), 3)]).toEqual([false, true]);
 });

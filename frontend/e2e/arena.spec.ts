@@ -105,8 +105,8 @@ test("a dragon can be dragged, swapped, benched and moved by tapping", async ({ 
   await drag(page, b, 14); // onto the other one: they swap
   await expect.poll(() => place(page, a)).toBe(10);
   expect(await place(page, b)).toBe(14);
-  await drag(page, a, 16);
-  await expect.poll(() => place(page, a)).toBe(16);
+  await drag(page, a, 30);
+  await expect.poll(() => place(page, a)).toBe(30);
   const c = await center(page, a);
   await page.mouse.click(c.x, c.y);
   const t = await spot(page, 2);
@@ -238,7 +238,7 @@ test("the first page greets with different teams, and shows the one chosen", asy
   expect(seen.size).toBeGreaterThan(1);
   await page.getByRole("button", { name: "ทีมมืด", exact: true }).click();
   await expect(page.locator(".about")).toContainText("ทีมมืด");
-  await expect(page.locator(".stage .mage")).toHaveAttribute("src", /dark-mage/);
+  await expect(page.locator(".stage .mage")).toHaveAttribute("src", /dark-arms-mage/);
 });
 
 test("the guide opens on the first visit only", async ({ page }) => {

@@ -1,5 +1,5 @@
 import { memo, type CSSProperties } from "react";
-import { face, heroes, skillSheet } from "./heroes";
+import { face, heroes, hurtPose, skillSheet } from "./heroes";
 import { isMage } from "./rules";
 
 export type Move = "idle" | "eat" | "happy" | "bomb" | "frozen" | "win" | "breath" | "evolve" | "walk" | "hurt" | "fall";
@@ -8,7 +8,7 @@ const AGE = ["", "baby", "teen", "adult"];
 const LOOPS = new Set<Move>(["idle", "happy", "win"]);
 const TIME: Record<Move, number> = { idle: 1.7, happy: 0.95, win: 1.3, eat: 1.4, bomb: 1.4, frozen: 1.1, evolve: 1.7, breath: 1.3, walk: 1.7, hurt: 1.7, fall: 1.7 };
 /** The frames of the casting sheets that pass for running, flinching and going down, by element. */
-const POSES = { walk: [12, 5, 6, 5, 7, 6], hurt: [7, 2, 7, 1, 1, 2], fall: [7, 14, 8, 13, 3, 4] };
+const POSES = { walk: [4, 5, 6, 6, 7, 6], hurt: [0, 2, 0, 0, 1, 0], fall: [12, 14, 12, 13, 3, 13] };
 
 // Browsers keep the sheets for a week; raise this when any of them is redrawn.
 const VERSION = "?1";
@@ -35,7 +35,8 @@ export const Dragon = memo(function Dragon({ kind, age, move = "idle", cue = 0, 
 /** A mage stands and breathes, and acts out the casting for every blow. */
 function Mage({ element, stars, move, cue }: { element: number; stars: number; move: Move; cue: number }) {
   const pose = move in POSES ? POSES[move as keyof typeof POSES][element] : -1;
-  const still = pose < 0 ? {} : { backgroundPosition: `${((pose % 4) * 100) / 3}% ${(Math.floor(pose / 4) * 100) / 3}%` };
+  const hurt = move === "hurt" && hurtPose(element);
+  const still = hurt ? { backgroundImage: `url(${hurt})`, backgroundSize: "100%" } : pose < 0 ? {} : { backgroundPosition: `${((pose % 4) * 100) / 3}% ${(Math.floor(pose / 4) * 100) / 3}%` };
   return (
     <span className={`sprite pet wizard stars${stars}`} key={move + cue} data-move={move}>
       {stars > 1 && <b />}
@@ -57,7 +58,7 @@ export function preload() {
   if (loaded) return;
   loaded = true;
   const all = (kind: string) => heroes.map((h) => `/sprites/${h.key}-${kind}.webp${VERSION}`);
-  const names = [...all("baby"), ...heroes.map((_, i) => skillSheet(i)), ...all("teen"), ...all("adult")];
+  const names = [...all("baby"), ...heroes.map((_, i) => skillSheet(i)), ...heroes.map((_, i) => hurtPose(i)).filter(Boolean), ...all("teen"), ...all("adult")];
   const next = () => {
     const n = names.shift();
     if (!n) return;

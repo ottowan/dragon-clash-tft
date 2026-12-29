@@ -253,6 +253,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
   const [sel, select] = useState(-1),
     [card, choose] = useState(-1),
     [aim, takeAim] = useState(false),
+    [open, lift] = useState(true),
     [drag, pull] = useState<Drag>(),
     [over, hover] = useState<string>(),
     [note, tell] = useState(""),
@@ -343,7 +344,10 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     if (aim) return takeAim(false);
     if (p.Hero === EMBER || p.Hero === MARIN) {
       if (p.Hero === EMBER && chosen?.Age === 1) act("skill", { Index: sel });
-      else takeAim(true);
+      else {
+        takeAim(true);
+        lift(p.Hero === MARIN);
+      }
       return select(-1);
     }
     act("skill", { Index: -1 });
@@ -352,6 +356,8 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
   const castable =
     !peek && !busy && p.Uses > 0 && !p.Armed && (p.Hero === EMBER ? team.some((d) => d.Age === 1) : p.Hero === MARIN ? p.Left === 0 && p.Shop.some((o) => o.By < 0) && g.Round < g.Rounds : p.Hero === ZEPHYR ? p.Left > 0 : [SYLVAN, SOL, NYX].includes(p.Hero as never));
   const stuck = !!offer && crowded && !merges(team, offer);
+  const stocked = p.Shop.length > 0 && !g.Done[me] && !peek && (p.Left > 0 || (aim && p.Hero === MARIN)),
+    shown = stocked && open;
   const what = note
     ? note
     : peek
@@ -368,8 +374,8 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
             : "แตะการ์ดที่จะแช่ไว้รอบหน้า"
           : p.Left > 0
             ? stuck
-              ? "ที่เต็ม ลาก 1 ตัวไปที่ปล่อยก่อน"
-              : `หยิบนักสู้จากร้าน ${p.Left} ตัว`
+              ? "ที่เต็ม ปิดร้านแล้วลาก 1 ตัวไปที่ปล่อย"
+              : `เลือกนักสู้จากร้าน ${p.Left} ตัว`
             : "ลากวางจัดทีม แล้วกดพร้อมสู้";
   const sum = counts(fielded(team)),
     elements = sum.map((n, e) => ({ n, e })).filter((x) => x.n).sort((a, b) => b.n - a.n);
@@ -396,13 +402,13 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
           label="สนามของเรา"
           look={(c) => {
             const d = team.find((x) => mine(x.At) === c);
-            if (c >= 15) return (d ? "ours" : "") + (free ? " open" : "") + (over === String(c - 15) ? " aimed" : "");
-            return seer && foe.Team.some((x) => x.At >= 0 && x.At < SLOTS && 14 - x.At === c) ? "theirs" : "";
+            if (c >= SLOTS) return (d ? "ours" : "") + (free ? " open" : "") + (over === String(c - SLOTS) ? " aimed" : "");
+            return seer && foe.Team.some((x) => x.At >= 0 && x.At < SLOTS && SLOTS - 1 - x.At === c) ? "theirs" : "";
           }}
         >
           {seer ? (
             foe.Team.filter((d) => d.At >= 0 && d.At < SLOTS).map((d) => {
-              const s = spot(14 - d.At);
+              const s = spot(SLOTS - 1 - d.At);
               return (
                 <div key={"f" + d.ID} className={`unit foe ${key(d.Kind)}`} style={{ ...stand(s, height, d.Age), zIndex: 10 + Math.round(s.y) }}>
                   <i className="aura" />
@@ -469,15 +475,15 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
           )}
         </div>
       </div>
-      <section className="dock">
-        <Say g={g} offset={offset} mine={!busy}>
-          {what}
-        </Say>
-        <About d={offer ?? chosen}>
-          {!(offer ?? chosen) &&
-            (p.Frozen ? `❄️ รอบหน้าได้ ${kinds[p.Frozen.Kind].name} ${grade(p.Frozen)} ฟรี` : p.Help ? "คุณตามผู้นำอยู่ ร้านรอบนี้เลยมีของดีมากขึ้น" : "ลากไปวาง หรือแตะตัวแล้วแตะช่อง")}
-        </About>
-        {p.Shop.length > 0 && !g.Done[me] && (p.Left > 0 || (p.Hero === MARIN && castable)) && (
+      {stocked && (
+        <section className={"store" + (shown ? "" : " shut")} aria-label="ร้าน" inert={!shown}>
+          <header>
+            <h2>ร้าน</h2>
+            <About d={offer}>{offer ? undefined : p.Help ? "คุณตามผู้นำอยู่ ร้านรอบนี้เลยมีของดีมากขึ้น" : "แตะการ์ดเพื่อดูว่าทำอะไรได้"}</About>
+            <button className="round" aria-label="ปิดร้าน" onClick={() => lift(false)}>
+              ✕
+            </button>
+          </header>
           <div className="cards shop" style={{ "--n": p.Shop.length } as React.CSSProperties}>
             {p.Shop.map((x, i) => (
               <Card
@@ -495,7 +501,24 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
               />
             ))}
           </div>
-        )}
+          {p.Left > 0 && (
+            <div className="deeds">
+              <button className="magic deal" disabled={!p.Rerolls || p.Shop.some((o) => o.By >= 0)} onClick={() => (act("reroll"), choose(-1))}>
+                เปลี่ยนร้าน
+                <small>เหลือ {p.Rerolls} ครั้ง</small>
+              </button>
+              <button className="go" disabled={!offer || stuck} onClick={() => (act("pick", { Index: card }), play("pick"), choose(-1))}>
+                เอาตัวนี้
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      <section className="dock">
+        <Say g={g} offset={offset} mine={!busy}>
+          {what}
+        </Say>
+        {!shown && <About d={chosen}>{chosen ? undefined : p.Frozen ? `❄️ รอบหน้าได้ ${kinds[p.Frozen.Kind].name} ${grade(p.Frozen)} ฟรี` : "ลากไปวาง หรือแตะตัวแล้วแตะช่อง"}</About>}
         <div className="deeds">
           {!peek && (
             <button className="magic" disabled={!castable} aria-pressed={aim || p.Armed} onClick={skill} title={hero.text}>
@@ -503,18 +526,12 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
               <small>{p.Armed ? "ใช้รอบนี้แล้ว" : `เหลือ ${p.Uses} ครั้ง`}</small>
             </button>
           )}
-          {p.Left > 0 && !g.Done[me] && (
-            <button className="magic deal" disabled={!p.Rerolls || p.Shop.some((o) => o.By >= 0)} onClick={() => (act("reroll"), choose(-1))}>
-              เปลี่ยนร้าน
-              <small>เหลือ {p.Rerolls} ครั้ง</small>
-            </button>
-          )}
-          {p.Left > 0 ? (
-            <button className="go" disabled={!offer || stuck} onClick={() => (act("pick", { Index: card }), play("pick"), choose(-1))}>
-              เอาตัวนี้
+          {stocked && !aim ? (
+            <button className={shown ? "magic deal" : "go"} aria-expanded={shown} onClick={() => (lift(!open), select(-1))}>
+              {shown ? "ดูสนาม" : "เปิดร้าน"}
             </button>
           ) : (
-            <button className="go" disabled={g.Done[me] || (peek && !seer)} onClick={() => act("done")}>
+            <button className="go" disabled={g.Done[me] || p.Left > 0 || (peek && !seer)} onClick={() => act("done")}>
               {g.Done[me] ? "รอคนอื่น…" : "พร้อมสู้!"}
             </button>
           )}

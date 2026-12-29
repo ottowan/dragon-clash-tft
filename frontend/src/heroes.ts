@@ -8,10 +8,14 @@ export const heroes = [
   { key: "dark", name: "Nyx", element: "มืด", skill: "มึนงง", text: "ตัวเก่งสุดของคู่ต่อสู้มึน เริ่มสู้ช้าไปเกือบ 3 วินาที", uses: 3 },
 ] as const;
 export const [EMBER, MARIN, SYLVAN, ZEPHYR, SOL, NYX] = [0, 1, 2, 3, 4, 5];
-export const skillSheet = (i: number) => `/heroes/${heroes[i].key}-skill.webp`;
+// Ember's hammer, Sylvan's shield, Zephyr's swords and Nyx's daggers have pictures of their own.
+const arms = (i: number) => heroes[i].key + (i === EMBER || i === SYLVAN || i === ZEPHYR || i === NYX ? "-arms" : "");
+export const skillSheet = (i: number) => `/heroes/${arms(i)}-skill.webp`;
+/** The picture of being hit, for those who have one. */
+export const hurtPose = (i: number) => (arms(i) === heroes[i].key ? "" : `/heroes/${arms(i)}-hurt.webp`);
 /** What a player is called and shown by. */
 export const team = (i: number) => "ทีม" + heroes[i].element;
 /** The big pictures: a mage, a grown dragon, or a mage cut for a card. */
-export const splash = (element: number, what: "mage" | "dragon" | "card") => `/splash/${heroes[element].key}-${what}.webp`;
-export const face = (hero: number) => `/heroes/${heroes[hero].key}-face.webp`;
+export const splash = (element: number, what: "mage" | "dragon" | "card") => `/splash/${what === "dragon" ? heroes[element].key : arms(element)}-${what}.webp`;
+export const face = (hero: number) => `/heroes/${arms(hero)}-face.webp`;
 export const icon = (element: number) => `/tiles/${heroes[element].key}.webp`;

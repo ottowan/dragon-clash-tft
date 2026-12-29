@@ -3,8 +3,8 @@ package game
 
 const (
 	Rounds = 8
-	Slots  = 15 // cells of one side, front row first
-	Bench  = 3  // places 15-17
+	Slots  = 28 // cells of one side, front row first
+	Bench  = 5  // places 28-32
 )
 
 const (

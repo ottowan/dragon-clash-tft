@@ -36,13 +36,91 @@ def dragons():
         print(k, c.size)
 
 
+# The four who fight with new weapons, painted for this game: <element>-arms is the big picture, <element>-poses the attack.
+# For each: the middle of the face, the grid of the pose sheet, which pose each of the 16 frames shows, and the one of being hit.
+ARMS = {
+    "fire": ((0.49, 0.35), 4, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 14, 15, 15], 12),
+    "earth": ((0.60, 0.33), 4, [0, 1, 2, 2, 4, 4, 6, 6, 8, 9, 9, 10, 10, 11, 14, 0], 12),
+    "wind": ((0.53, 0.30), 4, [0, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 10, 11, 13, 14, 0], 12),
+    "dark": ((0.46, 0.33), 4, [1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 13, 14, 1], 12),
+}
+
+
+def body(path):
+    """The largest thing in a picture, cut out, with what floats close to it."""
+    a = key(Image.open(path))
+    n, lab, st, _ = cv2.connectedComponentsWithStats((a[..., 3] > 40).astype(np.uint8), connectivity=8)
+    keep = np.array([0] + [st[i][4] > 60 for i in range(1, n)], np.uint8)
+    a[..., 3] = np.where(cv2.dilate(keep[lab], np.ones((5, 5))) > 0, a[..., 3], 0)
+    im = Image.fromarray(a)
+    return im.crop(im.getchannel("A").point(lambda v: 255 * (v > 20)).getbbox())
+
+
+def poses(path, grid):
+    """Every pose of a sheet alone in a cell, feet and size as painted."""
+    a = key(Image.open(path))
+    if path.name.startswith("dark"):  # the thin light of his cuts goes grey on green
+        thin = (a[..., 3] > 0) & (a[..., 3] < 235) & (a[..., :3].max(-1) > 90)
+        a[..., 1][thin] = np.minimum(a[..., 1][thin], a[..., 2][thin] * 0.62)
+        a[..., 0][thin] = np.maximum(a[..., 0][thin], a[..., 2][thin] * 0.8)
+    n, lab, st, cen = cv2.connectedComponentsWithStats((a[..., 3] > 40).astype(np.uint8), connectivity=8)
+    c = a.shape[0] / grid
+    big = sorted(range(1, n), key=lambda i: -st[i][4])[: grid * grid]
+    big.sort(key=lambda i: (int(cen[i][1] / c), cen[i][0]))
+    # a spark belongs to the pose whose box is nearest
+    gap = lambda i, b: max(st[b][0] - cen[i][0], cen[i][0] - st[b][0] - st[b][2], 0) + max(st[b][1] - cen[i][1], cen[i][1] - st[b][1] - st[b][3], 0)
+    whose = np.full(n, -1)
+    for i in range(1, n):
+        if st[i][4] > 8:
+            whose[i] = min(range(len(big)), key=lambda q: gap(i, big[q]))
+    out = []
+    for q in range(len(big)):
+        m = cv2.dilate((whose[lab] == q).astype(np.uint8), np.ones((3, 3)))
+        f = a.copy()
+        f[..., 3] = np.where(m > 0, f[..., 3], 0)
+        p = Image.fromarray(np.pad(f, ((200, 200), (200, 200), (0, 0))))
+        x, y = q % grid * c + 200, q // grid * c + 200
+        out.append(p.crop((round(x - c / 4), round(y - c / 4), round(x + c * 1.25), round(y + c * 1.25))))
+    return out
+
+
+def arms(k):
+    """The pose sheet, the face and the big picture of a mage with a weapon."""
+    (fx, fy), grid, order, hit = ARMS[k]
+    im = body(HERE / "source" / f"{k}-arms.png")
+    im = im.resize((round(im.width * 900 / im.height), 900), Image.LANCZOS) if im.height > im.width else im.resize((900, round(im.height * 900 / im.width)), Image.LANCZOS)
+    cell = poses(HERE / "source" / f"{k}-poses.png", grid)
+    box = [f.getchannel("A").point(lambda v: 255 * (v > 60)).getbbox() for f in cell]
+    s = 226 / (box[0][3] - box[0][1])  # as tall as the others stand
+    sheet = Image.new("RGBA", (1200, 1200))
+    for n, i in enumerate([*order, hit]):
+        f, b = cell[i], box[i]
+        f = f.crop(f.getbbox())
+        x0, y0 = cell[i].getbbox()[:2]
+        f = f.resize((round(f.width * s), round(f.height * s)), Image.LANCZOS)
+        spot = Image.new("RGBA", (300, 300))
+        mid = cell[i].width / 2
+        spot.paste(f, (round(150 + (x0 - mid) * s), round(271 - (b[3] - y0) * s)), f)
+        if n == 16:
+            spot.save(OUT / "heroes" / f"{k}-arms-hurt.webp", quality=88, method=6)
+        else:
+            sheet.paste(spot, (n % 4 * 300, n // 4 * 300))
+    sheet.save(OUT / "heroes" / f"{k}-arms-skill.webp", quality=88, method=6)
+    x, y = fx * im.width, fy * im.height
+    im.crop((round(x - 205), round(y - 235), round(x + 205), round(y + 175))).resize((192, 192), Image.LANCZOS).save(OUT / "heroes" / f"{k}-arms-face.webp", quality=88, method=6)
+    return im, (fx, fy)
+
+
 def mages():
     for k in KINDS:
-        im = Image.open(ROOT / f"magic-sweeper/frontend/public/heroes/{k}.webp").convert("RGBA")
-        im.save(OUT / "splash" / f"{k}-mage.webp", quality=88, method=6)
-        x, y = HEAD[k]
+        if k in ARMS:
+            im, (x, y) = arms(k)
+        else:
+            im, (x, y) = Image.open(ROOT / f"magic-sweeper/frontend/public/heroes/{k}.webp").convert("RGBA"), HEAD[k]
+        name = k + ("-arms" if k in ARMS else "")
+        im.save(OUT / "splash" / f"{name}-mage.webp", quality=88, method=6)
         x, y, w, h = x * im.width, y * im.height, 400, 520
-        im.crop((round(x - w / 2), round(y - 215), round(x + w / 2), round(y - 215 + h))).resize((240, 312), Image.LANCZOS).save(OUT / "splash" / f"{k}-card.webp", quality=86, method=6)
+        im.crop((round(x - w / 2), round(y - 215), round(x + w / 2), round(y - 215 + h))).resize((240, 312), Image.LANCZOS).save(OUT / "splash" / f"{name}-card.webp", quality=86, method=6)
 
 
 R = np.random.default_rng(11)
@@ -116,7 +194,7 @@ def scene():
 def floor():
     """Worn flagstones, seen from above and pressed flat like the board."""
     N = 1200
-    pts = R.random((300, 2)) * N
+    pts = R.random((620, 2)) * N
     Y, X = np.mgrid[0:N, 0:N].astype(np.float32)
     wob = (noise(N, N, 2.2) - 0.5) * 46
     a = np.full((N, N), 1e9, np.float32)

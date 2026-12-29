@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { CELLS, COLS, SLOTS } from "./rules";
 
 const narrow = matchMedia("(max-width: 760px)");
 export const usePhone = () =>
@@ -7,41 +8,43 @@ export const usePhone = () =>
     () => narrow.matches,
   );
 
-/** The board is drawn on a sheet 100 wide; these are the places of its 30 cells, row 0 far away. */
+/** The board is drawn on a sheet 100 wide; these are the places of its 56 cells, row 0 far away. */
 export type Spot = { x: number; y: number; w: number };
+const ROWS = CELLS / COLS;
 export function sheet(phone: boolean) {
-  const near = phone ? 16.4 : 14.2,
-    far = phone ? 12.6 : 10.6,
-    rise = phone ? 9.8 : 7.1,
-    top = phone ? 15 : 13;
+  const near = phone ? 13 : 12.4,
+    far = phone ? 11.2 : 9.8,
+    tall = phone ? 0.47 : 0.355, // half the height of a cell, to its width
+    top = phone ? 13.5 : 12;
+  const wide = (r: number) => far + ((near - far) * r) / (ROWS - 1);
+  const rows = [top];
+  for (let r = 1; r < ROWS; r++) rows.push(rows[r - 1] + 0.75 * tall * (wide(r - 1) + wide(r)) + (r === ROWS / 2 ? 0.9 : 0));
   const spot = (cell: number): Spot => {
-    const r = Math.floor(cell / 5),
-      c = cell % 5,
-      w = far + ((near - far) * r) / 5;
-    return { x: 50 + (c - 2 + (r % 2 ? 0.25 : -0.25)) * w, y: top + rise * r * (0.8 + 0.04 * r) + (r > 2 ? 2 : 0), w };
+    const r = Math.floor(cell / COLS),
+      w = wide(r);
+    return { x: 50 + ((cell % COLS) - (COLS - 1) / 2 + (r % 2 ? 0.25 : -0.25)) * w, y: rows[r], w };
   };
-  return { spot, height: spot(25).y + (phone ? 14 : 11.5), near, far, rise };
+  return { spot, height: rows[ROWS - 1] + near * tall + (phone ? 6.5 : 6), near, far, tall };
 }
 /** Our side of the board: place 0 is front left. */
-export const mine = (at: number) => 15 + at;
+export const mine = (at: number) => SLOTS + at;
 
 const flat = (p: Spot, tall: number, dy = 0) => {
-  const q = p.w * 0.485,
-    h = p.w * tall;
+  const q = p.w * 0.49,
+    h = p.w * tall * 0.975;
   return [[0, -h], [q, -h / 2], [q, h / 2], [0, h], [-q, h / 2], [-q, -h / 2]].map(([a, b]) => `${p.x + a},${p.y + b + dy}`).join(" ");
 };
 const GEMS = ["#9a5cf0", "#3fa8f0", "#ff6a30", "#2fc7a4"];
 
 export function Board({ look, zones, children, label }: { look: (cell: number) => string; zones?: boolean; children: ReactNode; label: string }) {
   const phone = usePhone(),
-    { spot, height, near, far } = sheet(phone),
-    tall = phone ? 0.38 : 0.29;
-  const cells = Array.from({ length: 30 }, (_, i) => i);
-  const a = spot(0).y - far * 0.55,
-    b = spot(25).y + near * 0.5,
-    wide = near * 2.95,
-    slim = far * 2.95,
-    deep = phone ? 4.5 : 4;
+    { spot, height, near, far, tall } = sheet(phone);
+  const cells = Array.from({ length: CELLS }, (_, i) => i);
+  const a = spot(0).y - far * tall - 1.6,
+    b = spot(CELLS - 1).y + near * tall + 2,
+    wide = Math.min(49, near * 3.95),
+    slim = far * 3.98,
+    deep = 3.4;
   const top = `M${50 - slim} ${a}H${50 + slim}L${50 + wide} ${b - 2.6}L${50 + wide * 0.88} ${b}H${50 - wide * 0.88}L${50 - wide} ${b - 2.6}Z`;
   return (
     <div className="board" role="group" aria-label={label} style={{ aspectRatio: `100 / ${height}`, "--tall": height } as CSSProperties}>
@@ -98,7 +101,7 @@ export function Board({ look, zones, children, label }: { look: (cell: number) =
           const back = i < 2,
             side = i % 2 ? 1 : -1;
           return (
-            <g key={c} transform={`translate(${50 + side * (back ? slim + 2.6 : wide + 1)} ${back ? a + 1.5 : b - 5}) scale(${back ? 0.075 : 0.095})`}>
+            <g key={c} transform={`translate(${50 + side * (back ? slim + 2.2 : wide - 0.6)} ${back ? a + 1.5 : b - 1}) scale(${back ? 0.075 : 0.095})`}>
               <circle cy="-56" r="120" fill={`url(#shine${i})`} />
               <path d="M-26 14H26L20 -8H-20Z" fill="url(#wall)" stroke="url(#gold)" strokeWidth="4" />
               <path d="M0 -106L20 -62L12 -14H-12L-20 -62Z" fill={c} stroke="#fff" strokeWidth="2" />
@@ -108,7 +111,7 @@ export function Board({ look, zones, children, label }: { look: (cell: number) =
           );
         })}
         {cells.map((i) => (
-          <polygon key={i} className={"cell " + (i < 15 ? "far " : "near ") + look(i)} data-to={zones && i >= 15 ? i - 15 : undefined} points={flat(spot(i), tall)} />
+          <polygon key={i} className={"cell " + (i < SLOTS ? "far " : "near ") + look(i)} data-to={zones && i >= SLOTS ? i - SLOTS : undefined} points={flat(spot(i), tall)} />
         ))}
       </svg>
       {children}
@@ -117,4 +120,4 @@ export function Board({ look, zones, children, label }: { look: (cell: number) =
 }
 /** Where a dragon's feet go, in shares of the board. */
 export const stand = (p: Spot, height: number, age: number): CSSProperties =>
-  ({ left: `${p.x}%`, top: `${((p.y + p.w * 0.15) / height) * 100}%`, width: `${p.w * [0, 0.96, 1.16, 1.42][age]}%` }) as CSSProperties;
+  ({ left: `${p.x}%`, top: `${((p.y + p.w * 0.15) / height) * 100}%`, width: `${p.w * [0, 1.02, 1.26, 1.54][age]}%` }) as CSSProperties;
