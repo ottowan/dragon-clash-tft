@@ -28,9 +28,10 @@ type Player struct {
 	Rerolls           int
 	Help              bool // the shop is better because this player is behind
 	Frozen            *Dragon
-	Powers            []int // power cards, for good
-	Hand              []int // the powers on offer; empty once chosen
-	Swaps             int   // how often the hand may still be changed
+	Powers            []int   // power cards, for good
+	Hand              []int   // the powers on offer; empty once chosen
+	Swaps             int     // how often the hand may still be changed
+	kin               float64 // how much extra health its own element gets
 }
 
 type Battle struct {
@@ -63,7 +64,7 @@ type Game struct {
 func New(heroes []int, rng *rand.Rand) *Game {
 	g := &Game{rng: rng}
 	for _, h := range heroes {
-		g.Players = append(g.Players, Player{Hero: h, Uses: uses[h], Team: []Dragon{}, Shop: []Offer{}, Powers: []int{}, Hand: []int{}, Swaps: 1})
+		g.Players = append(g.Players, Player{Hero: h, Uses: uses[h], Team: []Dragon{}, Shop: []Offer{}, Powers: []int{}, Hand: []int{}, Swaps: 1, kin: kinship(h, len(heroes))})
 	}
 	for e := range g.early {
 		g.early[e] = e + 6*rng.IntN(2)
@@ -283,7 +284,7 @@ again:
 		d := &p.Team[i]
 		d.HP, d.Pow = stats(Card{d.Kind, d.Age})
 		if d.Kind%6 == p.Hero {
-			d.HP += round(gift(p.Hero, d.Age) * strength[d.Kind])
+			d.HP += round(p.gift(d.Age) * strength[d.Kind])
 		}
 	}
 }

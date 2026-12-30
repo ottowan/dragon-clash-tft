@@ -309,6 +309,23 @@ func TestOneWaterFighterFreezes(t *testing.T) {
 	}
 }
 
+func TestRoomsOfSixHaveTheirOwnBonus(t *testing.T) {
+	health := func(heroes ...int) int {
+		g := New(heroes, rand.New(rand.NewPCG(1, 1)))
+		g.Phase = "plan"
+		p := &g.Players[0]
+		g.add(p, Card{p.Hero, 1})
+		plain, _ := stats(Card{p.Hero, 1})
+		return p.Team[0].HP - plain
+	}
+	if a, b := health(Zephyr, 0, 1, 2, 4), health(Zephyr, 0, 1, 2, 4, 5); a != 20 || b != 24 { // times the wind dragon's 1.18
+		t.Fatal("wind", a, b)
+	}
+	if a, b := health(Sol, 0, 1, 2, 3), health(Sol, 0, 1, 2, 3, 5); a != 34 || b != 30 { // times the light dragon's 0.8
+		t.Fatal("light", a, b)
+	}
+}
+
 func TestJumpersAreOutOfSight(t *testing.T) {
 	for _, kind := range []int{Wind, 6 + Dark} {
 		film := &Film{}

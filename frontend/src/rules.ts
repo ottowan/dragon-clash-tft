@@ -20,10 +20,10 @@ export const kinds = [
   { name: "แสง", reach: 3, place: "back", role: "aid", does: "ตีไปฮีลเพื่อนที่เจ็บสุดไป" },
   { name: "มืด", reach: 2, place: "back", role: "hit", does: "ดูดเลือดจากที่ตีได้" },
   { name: heroes[0].name, reach: 1, place: "front", role: "hit", does: "ตอนล้มระเบิดใส่ศัตรูรอบตัว" },
-  { name: heroes[1].name, reach: 1, place: "front", role: "aid", does: "ตีครบทุก 3 ครั้ง ดันศัตรูถอย" },
+  { name: heroes[1].name, reach: 2, place: "back", role: "aid", does: "ตีครบทุก 3 ครั้ง ดันศัตรูถอย" },
   { name: heroes[2].name, reach: 1, place: "front", role: "guard", does: "โล่ดึงตัวที่โดนตีให้หันมาตีตัวเอง" },
   { name: heroes[3].name, reach: 1, place: "front", role: "hit", does: "ดาบคู่ ฟัน 2 ตัว หรือตัวเดียว 2 ครั้ง" },
-  { name: heroes[4].name, reach: 1, place: "front", role: "aid", does: "เริ่มสู้แล้วให้โล่เพื่อนที่ยืนติดกัน" },
+  { name: heroes[4].name, reach: 2, place: "back", role: "aid", does: "เริ่มสู้แล้วให้โล่เพื่อนที่ยืนติดกัน" },
   { name: heroes[5].name, reach: 1, place: "leap", role: "hit", does: "โดดหาตัวเลือดน้อยสุด หายตัว 1.5 วิ" },
 ] as const;
 /** The rainbow dragon that comes after round 4 is no fighter of ours: no element, no grade. */

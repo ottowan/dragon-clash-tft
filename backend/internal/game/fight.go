@@ -13,7 +13,7 @@ var baseHP, basePow = [4]float64{0, 100, 200, 360}, [4]float64{0, 20, 40, 70}
 
 // Kinds 0-5 and 6-11 follow the elements:
 // six dragons (fire, water, earth, wind, light, dark), then the mages Ember, Marin, Sylvan, Zephyr, Sol and Nyx.
-var reach = [13]int{2, 3, 1, 1, 3, 2, 1, 1, 1, 1, 1, 1, bossReach}
+var reach = [13]int{2, 3, 1, 1, 3, 2, 1, 2, 1, 1, 2, 1, bossReach}
 var prey = [7]int{Wind, Fire, Water, Earth, Dark, Light, -1}
 
 var dist [Cells][Cells]int
@@ -88,7 +88,7 @@ const (
 )
 
 // strength evens the kinds out; it was found by letting bots play.
-var strength = [12]float64{1.02, 0.93, 1.0, 1.18, 0.8, 0.94, 1.04, 1.13, 1.12, 1.01, 0.98, 1.09}
+var strength = [12]float64{1.02, 0.93, 1.0, 1.18, 0.8, 0.94, 1.04, 1.01, 1.12, 1.01, 0.91, 1.09}
 
 func cell(side, at int) int {
 	r, c := at/Cols, at%Cols

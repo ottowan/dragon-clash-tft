@@ -113,7 +113,7 @@ func (p *Player) dress(l []Placed) []Placed {
 	for i := range l {
 		l[i].Powers = m
 		if l[i].Kind%6 == p.Hero {
-			l[i].Bump = gift(p.Hero, l[i].Age)
+			l[i].Bump = p.gift(l[i].Age)
 		}
 	}
 	return l
