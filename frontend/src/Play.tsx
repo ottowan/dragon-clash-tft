@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Arena, useTick } from "./Arena";
 import { Beast, portrait } from "./Beast";
 import { Board, mine, sheet, stand, usePhone } from "./Board";
@@ -6,7 +6,7 @@ import { Cast } from "./Cast";
 import { Dragon, preload, Thumb } from "./Dragon";
 import { Bubble } from "./Emotes";
 import { EMBER, heroes, icon, MARIN, NYX, SOL, splash, SYLVAN, ZEPHYR } from "./heroes";
-import { BENCH, boss, counts, fielded, full, grade, heal, hunter, kinds, LAIR, merges, pairs, places, prey, range, roles, SLOTS } from "./rules";
+import { BENCH, boss, counts, fielded, full, grade, heal, hunter, kinds, LAIR, merges, needs, pairs, places, prey, range, roles, SLOTS } from "./rules";
 import { Badge, Hand, Sign } from "./Hand";
 import { groupOf, powers, works } from "./powers";
 import { Fighter, Rise, useRisen, type Risen } from "./Rise";
@@ -374,6 +374,7 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     [over, hover] = useState<string>(),
     [note, tell] = useState(""),
     [guess, setGuess] = useState<{ was: string; team: D[] }>();
+  const held = useRef<{ id: number; x: number; y: number }>(undefined); // where the drag began: a quick flick ends before the page is drawn again
   const lair = g.Phase === "lair",
     busy = g.Done[me];
   const was = JSON.stringify(p.Team),
@@ -428,22 +429,26 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       if (e.button) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      pull({ id: d.ID, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
+      held.current = { id: d.ID, x: e.clientX, y: e.clientY };
+      pull({ ...held.current, dx: 0, dy: 0 });
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
-      if (drag?.id !== d.ID || busy) return;
-      pull({ ...drag, dx: e.clientX - drag.x, dy: e.clientY - drag.y });
+      const from = held.current;
+      if (from?.id !== d.ID || busy) return;
+      pull({ ...from, dx: e.clientX - from.x, dy: e.clientY - from.y });
       hover(under(e.clientX, e.clientY));
     },
     onPointerUp: (e: PointerEvent<HTMLElement>) => {
-      if (drag?.id !== d.ID) return;
+      const from = held.current;
+      if (from?.id !== d.ID) return;
+      held.current = undefined;
       pull(undefined);
       hover(undefined);
-      if (Math.hypot(drag.dx, drag.dy) < 8) return tap(d.ID);
+      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 8) return tap(d.ID);
       const to = under(e.clientX, e.clientY);
       if (to) move(d.ID, to);
     },
-    onPointerCancel: () => (pull(undefined), hover(undefined)),
+    onPointerCancel: () => ((held.current = undefined), pull(undefined), hover(undefined)),
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key !== "Enter" && e.key !== " ") return;
       e.preventDefault();
@@ -494,13 +499,13 @@ function Camp({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me: 
     <>
       <ul className="pairs" aria-label="โบนัสคู่ธาตุและการ์ดพลัง">
         {elements.map(({ n, e }) => (
-          <li key={e} className={heroes[e].key + (n > 1 ? "" : " off")}>
+          <li key={e} className={heroes[e].key + (n >= needs[e] ? "" : " off")}>
             <i>
               <img src={icon(e)} alt="" />
             </i>
             <p>
               <b>
-                {heroes[e].element} {Math.min(n, 2)}/2
+                {heroes[e].element} {Math.min(n, needs[e])}/{needs[e]}
               </b>
               {pairs[e]}
             </p>

@@ -417,7 +417,7 @@ func Fight(teams [2][]Placed, film *Film) (res Result) {
 				}
 				hit(i, k, x)
 			}
-			if u.el == Water && tr[u.side][Water] > 1 && !u.froze {
+			if u.el == Water && !u.froze { // each water fighter once, with or without a friend
 				u.froze = true
 				v.next = max(v.next, t) + 10
 				note(Hold, i, mark, 10, 3)

@@ -223,7 +223,7 @@ main:has(.home) { max-width: 1560px; }
 .unit.dead:has(.wizard) { opacity: 0; scale: 1; transition: opacity .35s .75s; } .unit.dead .wizard :is(b, em) { display: none; }
 .unit.dead:not(:has(.wizard)) { opacity: 0; scale: .7; transition: opacity .5s .1s, scale .5s .1s; }
 .unit .body { transition: opacity .3s; } .unseen .body { opacity: .45; }
-.iced .body { filter: brightness(1.15) saturate(.4) drop-shadow(0 0 8px #9be4ff); }
+.iced .body { filter: brightness(1.12) saturate(.55) hue-rotate(-8deg) drop-shadow(0 0 6px #9be4ff); }
 .hurt { animation: hurt .2s; }
 @keyframes hurt { 40% { filter: brightness(1.8); translate: var(--back) 0; } }
 .lunge { animation: lunge .42s ease-in; }
@@ -565,3 +565,7 @@ time.hurry { background: #d6453a; animation: tick .5s infinite alternate; }
 @media (min-width: 761px) { .rounds { gap: 6px; } .rounds li:not(.label) { width: 11px; height: 11px; } .rounds .den:not(.label) { width: 15px; height: 15px; } }
 @media (max-width: 760px) { .spoils .dragonCard { flex-basis: clamp(76px, 26%, 110px) !important; } .play[data-boss="lair"] .bossLife b { display: none; } .play[data-boss="lair"] .bossLife { translate: -50% 20%; } }
 @media (max-width: 760px) { .bossLife strong { top: 66cqw; } }
+
+/* Light over and under the fighters: see fx.ts */
+.under, .above { position: absolute; pointer-events: none; }
+.under { z-index: 4; } .above { z-index: 59; }

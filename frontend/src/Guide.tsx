@@ -6,7 +6,7 @@ import { Badge } from "./Hand";
 import { Beast } from "./Beast";
 import { powers } from "./powers";
 import { Tags } from "./Tags";
-import { kinds, pairs, prey, range } from "./rules";
+import { kinds, needs, pairs, prey, range } from "./rules";
 
 const steps = ["เป้าหมาย", "จัดทีม", "นักสู้ 12 แบบ", "ธาตุ", "สกิลทีม", "การ์ดพลัง", "บอส"];
 export function Guide({ close }: { close: () => void }) {
@@ -59,7 +59,7 @@ export function Guide({ close }: { close: () => void }) {
         )}
         {at === 3 && (
           <>
-            <p>ตีธาตุที่ชนะทางแรงขึ้น 1.5 เท่า ตีธาตุที่แพ้ทางเหลือครึ่งเดียว และถ้ามีธาตุเดียวกันในสนาม 2 ตัว ได้โบนัสคู่</p>
+            <p>ตีธาตุที่ชนะทางแรงขึ้น 1.5 เท่า ตีธาตุที่แพ้ทางเหลือครึ่งเดียว และถ้ามีธาตุเดียวกันในสนาม 2 ตัว ได้โบนัสคู่ (ธาตุน้ำตัวเดียวก็ได้)</p>
             <ul className="book">
               {heroes.map((h, i) => (
                 <li key={h.key} className={h.key}>
@@ -69,7 +69,7 @@ export function Guide({ close }: { close: () => void }) {
                       {h.element} ชนะ {heroes[prey[i]].element}
                     </b>
                     <br />
-                    คู่{h.element}: {pairs[i]}
+                    {needs[i] > 1 ? `คู่${h.element}` : `${h.element}ตัวเดียวก็ได้`}: {pairs[i]}
                   </p>
                 </li>
               ))}

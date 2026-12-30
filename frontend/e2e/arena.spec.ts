@@ -93,6 +93,27 @@ for (const [w, h] of [[320, 640], [390, 760], [768, 1024], [1280, 800]])
       await fits();
     });
 
+test("a quick flick moves a dragon though the page was not drawn in between", async ({ page }) => {
+  await open(page);
+  await solo(page, 1);
+  await draft(page);
+  const [a] = await grips(page);
+  const from = await center(page, a),
+    to = await spot(page, 14);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.locator(`.grip[data-id="${a}"]`).evaluate(
+    (e, { from, to }) => {
+      const tell = (type: string, k: number) => e.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientX: from.x + (to.x - from.x) * k, clientY: from.y + (to.y - from.y) * k }));
+      for (const k of [0.3, 0.7, 1]) tell("pointermove", k);
+      tell("pointerup", 1);
+    },
+    { from, to },
+  );
+  await page.mouse.up();
+  await expect.poll(() => place(page, a)).toBe(14);
+});
+
 test("a dragon can be dragged, swapped, benched and moved by tapping", async ({ page }) => {
   await open(page);
   await solo(page, 1);

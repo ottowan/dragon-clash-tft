@@ -287,6 +287,28 @@ func TestShieldAndSwords(t *testing.T) {
 	}
 }
 
+func TestOneWaterFighterFreezes(t *testing.T) {
+	for _, kind := range []int{Water, 6 + Water} {
+		film := &Film{}
+		Fight([2][]Placed{{{Card: Card{kind, 2}, At: 3}}, {{Card: Card{Earth, 3}, At: 3}}}, film)
+		first, froze := -1, []int{}
+		for _, e := range film.Log {
+			if e[1] == Hit && e[2] == 0 && first < 0 {
+				first = e[0]
+			}
+			if e[1] == Hold && e[2] == 0 && e[5] == 3 {
+				froze = append(froze, e[0])
+				if e[4] != 10 {
+					t.Fatalf("kind %d froze for %d ticks, not a second", kind, e[4])
+				}
+			}
+		}
+		if len(froze) != 1 || froze[0] != first {
+			t.Fatalf("kind %d: first blow at %d, froze at %v", kind, first, froze)
+		}
+	}
+}
+
 func TestJumpersAreOutOfSight(t *testing.T) {
 	for _, kind := range []int{Wind, 6 + Dark} {
 		film := &Film{}
@@ -395,7 +417,7 @@ func TestPowersInAFight(t *testing.T) {
 	if _, x := blows(one(Earth, 3, Rage, 0), one(6+Dark, 3, Powers, 0)); x[0] != 20 || x[len(x)-1] != 26 {
 		t.Fatal("below half health", x)
 	}
-	if at, _ := blows(one(Earth, 3, Haste, 0), foe); at[1]-at[0] != 9 {
+	if at, _ := blows(one(Earth, 3, Haste, 0), one(6+Light, 3, Powers, 0)); at[1]-at[0] != 9 { // water would freeze it
 		t.Fatal("faster", at)
 	}
 	if _, x := blows(one(Earth, 3, Powers, 0), one(6+Water, 3, Front, 0)); x[0] >= plain[0] {

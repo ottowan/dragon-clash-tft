@@ -3,7 +3,9 @@ import { Board, sheet, stand, usePhone } from "./Board";
 import { Dragon, type Move } from "./Dragon";
 import { Beast } from "./Beast";
 import { cues } from "./cues";
-import { BLESS, BOOM, BOSS, boss, CELLS, grade, GREAT, HIT, LEAP, nameOf, numbers, reachOf, recent, scene, settle, spread, tint } from "./rules";
+import { BLESS, BOSS, boss, CELLS, grade, GREAT, nameOf, numbers, reachOf, recent, scene, settle, spread, tint } from "./rules";
+import { Magic } from "./Magic";
+import { skills } from "./skills";
 import { play } from "./sound";
 import type { Battle } from "./types";
 
@@ -29,6 +31,7 @@ export function Arena({ b, me, tick }: { b: Battle; me: number; tick: number }) 
   const held = (until: number) => tick >= 0 && until > now;
   const over = tick >= b.Long / 100;
   const track = useMemo(() => cues(b, side), [b, side]),
+    spells = useMemo(() => skills(b), [b]),
     heard = useRef(tick - 1);
   const at = (cell: number) => spot(side ? CELLS - 1 - cell : cell);
   useEffect(() => {
@@ -53,8 +56,14 @@ export function Arena({ b, me, tick }: { b: Battle; me: number; tick: number }) 
   ).flatMap((q, k) => (floats[k].t > tick - FLOAT ? [{ ...q, n: floats[k] }] : []));
   const beast = b.Actors.findIndex((a) => a.Kind === BOSS),
     shout = beast < 0 ? undefined : recent(b, tick, 12).find(([e]) => e[1] === GREAT)?.[0];
+  const bearers = units.map((u, i) => {
+    const a = b.Actors[i],
+      ice = held(u.ice);
+    return { cell: u.cell, size: a.Kind === BOSS ? 2 : 1 + 0.12 * (a.Age - 1), held: { burn: !over && held(u.burn), slow: held(u.slow), root: held(u.root), ice: ice && a.Daze <= now, daze: ice && a.Daze > now, shield: u.shield > 0, dead: u.dead >= 0 } };
+  });
   return (
     <Board label="สนามสู้" look={(c) => (ours.has(c) ? "ours" : theirs.has(c) ? "theirs" : "")}>
+      <Magic height={height} phone={phone} tick={tick} at={at} spells={spells} bearers={bearers}>
       {units.map((u, i) => {
         const a = b.Actors[i],
           p = at(u.cell),
@@ -81,6 +90,7 @@ export function Arena({ b, me, tick }: { b: Battle; me: number; tick: number }) 
           </div>
         );
       })}
+      </Magic>
       {bars.map(({ i, x, y }) => {
         const a = b.Actors[i],
           u = units[i];
@@ -94,26 +104,15 @@ export function Arena({ b, me, tick }: { b: Battle; me: number; tick: number }) 
         );
       })}
       {recent(b, tick, 4).map(([e, k]) => {
-        if (e[1] === LEAP || e[1] === BOOM) {
-          const p = at(units[e[2]].cell);
-          return <i key={k} className={`burst ${tint(b.Actors[e[2]].Kind)}`} style={{ left: `${p.x}%`, top: `${((p.y - p.w * 0.3) / height) * 100}%` }} />;
-        }
-        if (e[1] !== HIT && e[1] !== GREAT) return null;
-        if (e[1] === GREAT && e[5] !== 1) {
+        if (e[1] !== GREAT) return null;
+        if (e[5] !== 1) {
           const p = at(units[e[3]].cell);
           return <i key={k} className="burst rainbow" style={{ left: `${p.x}%`, top: `${((p.y - p.w * 0.2) / height) * 100}%` }} />;
         }
-        const a = b.Actors[e[2]],
-          f = at(units[e[2]].cell),
+        const f = at(units[e[2]].cell),
           t = at(units[e[3]].cell);
-        const far = reachOf(a.Kind) > 1;
-        const [x1, y1, x2, y2] = [f.x, f.y - f.w * (a.Kind === BOSS ? 1.5 : 0.3 + a.Age * 0.12), t.x, t.y - t.w * 0.4];
-        const key = tint(a.Kind) + (e[1] === GREAT ? " beam" : "");
-        return far ? (
-          <i key={k} className={`shot ${key} age${a.Age}`} style={{ left: `${x1}%`, top: `${(y1 / height) * 100}%`, width: `${Math.hypot(x2 - x1, y2 - y1)}%`, rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }} />
-        ) : (
-          <i key={k} className={`slash ${key} age${a.Age}`} style={{ left: `${x2}%`, top: `${(y2 / height) * 100}%`, rotate: `${(k % 5) * 35 - 70}deg` }} />
-        );
+        const [x1, y1, x2, y2] = [f.x, f.y - f.w * 1.5, t.x, t.y - t.w * 0.4];
+        return <i key={k} className="shot rainbow beam" style={{ left: `${x1}%`, top: `${(y1 / height) * 100}%`, width: `${Math.hypot(x2 - x1, y2 - y1)}%`, rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }} />;
       })}
       {recent(b, tick, 14).map(([e, k]) =>
         e[1] !== BLESS ? null : (

@@ -37,7 +37,9 @@ export const tint = (kind: number) => (kind === BOSS ? "rainbow" : heroes[kind %
 /** Where a fighter stands best, and what it is there for. */
 export const places = { front: "แถวหน้า", back: "แถวหลัง", leap: "โดดเข้าหลังศัตรู" };
 export const roles = { hit: "โจมตี", guard: "ป้องกัน", aid: "ช่วยทีม" };
-/** What two dragons of one element on the board bring. */
+/** How many of an element it takes for its bonus: water freezes even alone. */
+export const needs = [2, 1, 2, 2, 2, 2];
+/** What that many fighters of one element on the board bring. */
 export const pairs = [
   "มังกรไฟเผาลามไปตัวที่ติดกัน",
   "ตีครั้งแรกแช่แข็ง 1 วินาที",
@@ -57,10 +59,10 @@ export const merges = (team: Dragon[], c: { Kind: number; Age: number }) => c.Ag
 export const full = (team: Dragon[], cap: number) => team.length >= cap + BENCH;
 
 export const [MOVE, HIT, HEAL, BURN, PUSH, HOLD, LIFE, DIE, BOOM, LEAP, GREAT, BLESS] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-export type Unit = { cell: number; hp: number; shield: number; dead: number; swing: number; walk: number; aim: number; hurt: number; slow: number; root: number; ice: number };
+export type Unit = { cell: number; hp: number; shield: number; dead: number; swing: number; walk: number; aim: number; hurt: number; slow: number; root: number; ice: number; burn: number };
 /** How everyone stands at a moment (in ticks) of a fight. */
 export function scene(b: Battle, tick: number): Unit[] {
-  const u = b.Actors.map((a): Unit => ({ cell: a.Cell, hp: a.HP, shield: a.Shield, dead: -1, swing: -99, walk: -99, aim: -1, hurt: -99, slow: 0, root: 0, ice: a.Daze }));
+  const u = b.Actors.map((a): Unit => ({ cell: a.Cell, hp: a.HP, shield: a.Shield, dead: -1, swing: -99, walk: -99, aim: -1, hurt: -99, slow: 0, root: 0, ice: a.Daze, burn: 0 }));
   for (const [t, what, who, whom, x, extra] of b.Log) {
     if (t > tick) break;
     if (what === MOVE) [u[who].cell, u[who].walk] = [whom, t];
@@ -68,10 +70,12 @@ export function scene(b: Battle, tick: number): Unit[] {
     else if (what === PUSH) u[whom].cell = x;
     else if (what === LIFE) [u[who].hp, u[who].shield] = [x, extra];
     else if (what === DIE) u[who].dead = t;
+    else if (what === BURN) u[who].burn = Math.max(u[who].burn, t + 5); // also when the fire came from the one beside it
     else if (what === HOLD) u[whom][extra === 1 ? "slow" : extra === 2 ? "root" : "ice"] = t + x;
     else if (what === HIT || what === GREAT) {
       [u[who].swing, u[who].aim] = [t, whom];
       u[whom].hurt = t;
+      if (b.Actors[who].Kind === 0) u[whom].burn = t + 30; // as on the server
     }
   }
   return u;
