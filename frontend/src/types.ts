@@ -29,6 +29,6 @@ export type Game = {
   Pace: number;
 };
 export type Seat = { Name: string; Avatar: number; Ready: boolean; Connected: boolean; Bot: boolean };
-export type Room = { Code: string; Pace: number; Seats: Seat[]; Host: number; Me: number; Now: number; Game?: Game };
+export type Room = { Code: string; Pace: number; Public: boolean; Seats: Seat[]; Host: number; Me: number; Now: number; Game?: Game };
 export type Emote = { Seat: number; Kind: string; id: number };
 export type Send = (type: string, extra?: object) => void;

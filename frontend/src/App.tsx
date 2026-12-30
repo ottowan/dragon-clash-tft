@@ -7,6 +7,7 @@ import { heroes, icon, splash, team } from "./heroes";
 import { Icon } from "./Icons";
 import { Modal } from "./Modal";
 import Play from "./Play";
+import { Rooms } from "./Rooms";
 import { uid } from "./rules";
 import { Sky } from "./Sky";
 import { play, sound, wake, type Tune } from "./sound";
@@ -21,6 +22,7 @@ const errors: Record<string, string> = {
   full: "ห้องเต็มแล้ว",
   started: "ห้องนี้เริ่มเกมไปแล้ว",
   invalid: "กดไม่ทัน หรือทำตอนนี้ไม่ได้",
+  name: "ตั้งชื่อก่อนเล่น",
   network: "เชื่อมต่อไม่ได้ ลองอีกครั้ง",
 };
 let emoteId = 0;
@@ -41,7 +43,8 @@ export default function App() {
     [bots, setBots] = useState(3),
     [pace, setPace] = useState(30),
     [code, setCode] = useState("");
-  const socket = useRef<WebSocket | null>(null);
+  const socket = useRef<WebSocket | null>(null),
+    called = useRef<HTMLInputElement>(null);
   const g = room?.Game;
   useEffect(() => {
     const back = () => document.visibilityState === "visible" && freshen();
@@ -123,14 +126,18 @@ export default function App() {
     queue(0);
     show("");
   }
-  async function enter(kind: "solo" | "room" | "join" | "queue") {
+  async function enter(kind: "solo" | "room" | "public" | "join" | "queue", to = code) {
+    if (!name.trim()) {
+      called.current?.focus();
+      return warn("name");
+    }
     localStorage.dragonName = name.trim();
-    const p = { Name: name.trim() || "ผู้เล่น", Avatar: hero, Pace: pace, Bots: kind === "solo" ? bots : 0 };
+    const p = { Name: name.trim(), Avatar: hero, Pace: pace, Public: kind === "public", Bots: kind === "solo" ? bots : 0 };
     warn("");
     if (kind === "queue") return setSession({ ...p, Code: "queue", Token: uid() });
     loading(true);
     try {
-      const r = await fetch("/api/rooms" + (kind === "join" ? `/${code.trim().toUpperCase()}/join` : ""), {
+      const r = await fetch("/api/rooms" + (kind === "join" ? `/${to.trim().toUpperCase()}/join` : ""), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(p),
@@ -230,7 +237,7 @@ export default function App() {
             ))}
           </div>
           <section className="panel">
-            <input aria-label="ชื่อของคุณ" placeholder="ชื่อของคุณ" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
+            <input ref={called} required aria-label="ชื่อของคุณ" aria-invalid={error === "name"} placeholder="ตั้งชื่อของคุณ (จำเป็น)" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
             <div className="options">
               <div className="chips" role="group" aria-label="จำนวนบอท">
                 <span>คู่แข่ง (บอท)</span>
@@ -247,9 +254,13 @@ export default function App() {
               เล่นกับบอทเลย
             </button>
             <div className="row">
+              <button disabled={busy} onClick={() => enter("public")}>
+                <Icon name="globe" />
+                สร้างห้อง Public
+              </button>
               <button disabled={busy} onClick={() => enter("room")}>
                 <Icon name="people" />
-                สร้างห้องชวนเพื่อน
+                สร้างห้องส่วนตัว
               </button>
               <button disabled={busy} onClick={() => enter("queue")}>
                 <Icon name="search" />
@@ -266,6 +277,7 @@ export default function App() {
               <input aria-label="รหัสห้อง" placeholder="มีรหัสห้องจากเพื่อน?" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
               <button disabled={busy || code.trim().length < 6}>เข้าห้อง</button>
             </form>
+            <Rooms busy={busy} join={(c) => enter("join", c)} />
           </section>
         </div>
       ) : g ? (
@@ -363,7 +375,6 @@ function Lobby({ room, send, paces }: { room: Room; send: Send; paces: (v: numbe
             className={"hero " + x.key}
             aria-label={team(i)}
             aria-pressed={i === me.Avatar}
-            disabled={i !== me.Avatar && room.Seats.some((s) => s.Avatar === i)}
             onClick={() => send("hero", { Index: i })}
           >
             <img src={splash(i, "card")} alt="" />
@@ -377,6 +388,14 @@ function Lobby({ room, send, paces }: { room: Room; send: Send; paces: (v: numbe
         </b>
         {heroes[me.Avatar].text} · ธาตุ{heroes[me.Avatar].element}ของเราเลือดเยอะขึ้น
       </p>
+      <div className="chips" role="group" aria-label="ใครเข้าห้องได้">
+        <span>ใครเข้าได้</span>
+        {[true, false].map((open) => (
+          <button key={String(open)} disabled={!host} aria-pressed={room.Public === open} onClick={() => room.Public !== open && send("public")}>
+            {open ? "ทุกคน (Public)" : "คนที่มีรหัส"}
+          </button>
+        ))}
+      </div>
       {paces(room.Pace, (Pace) => send("pace", { Pace }), !host)}
       {host ? (
         <button className="go" disabled={!ready} onClick={() => send("start")}>

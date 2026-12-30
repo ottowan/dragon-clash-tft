@@ -141,3 +141,14 @@ export const emotes: Record<string, [string, string]> = {
 };
 /** How much of everyone's health Sol's light heals, in percent. Same as light in rules.go. */
 export const heal = (seats: number, round: number) => (seats >= 5 && round >= 7 ? 12 : 25);
+
+/** What tells players of the same team apart: the first letter of their name, or a number when that is shared too. */
+export function marks(players: { team: number; name: string }[]): string[] {
+  const letter = (s: string) => (s.trim().match(/^[เแโใไ]?./u)?.[0] ?? "").toUpperCase();
+  return players.map((p, i) => {
+    const same = players.filter((q) => q.team === p.team);
+    if (same.length < 2) return "";
+    if (same.filter((q) => letter(q.name) === letter(p.name)).length < 2) return letter(p.name);
+    return String(players.slice(0, i + 1).filter((q) => q.team === p.team).length);
+  });
+}

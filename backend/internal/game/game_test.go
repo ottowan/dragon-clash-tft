@@ -50,6 +50,15 @@ func TestWholeGamesAreFair(t *testing.T) {
 	}
 }
 
+func TestSharedTeamsPlayToTheEnd(t *testing.T) {
+	rng := rand.New(rand.NewPCG(6, 6))
+	for hero := range 6 {
+		for n := 2; n <= 6; n++ {
+			play(t, slices.Repeat([]int{hero}, n), rng)
+		}
+	}
+}
+
 func fair(t *testing.T, n, games int) {
 	{
 		var won, sat [6]float64

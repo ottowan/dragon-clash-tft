@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { counts, full, heal, hunter, merges, numbers, prey, scene, settle, spread } from "./rules";
+import { counts, full, heal, hunter, marks, merges, numbers, prey, scene, settle, spread } from "./rules";
 import type { Battle } from "./types";
 
 const fight: Battle = {
@@ -43,4 +43,10 @@ test("elements and merging", () => {
   const d = { ID: 1, Kind: 2, Age: 1, At: 0, HP: 1, Pow: 1 };
   expect([merges([d], { Kind: 2, Age: 1 }), merges([d], { Kind: 8, Age: 1 }), merges([{ ...d, Age: 3 }], { Kind: 2, Age: 3 })]).toEqual([true, false, false]);
   expect([full(Array(7).fill(d), 3), full(Array(8).fill(d), 3)]).toEqual([false, true]);
+});
+
+test("players of one team are told apart", () => {
+  const p = (team: number, name: string) => ({ team, name });
+  expect(marks([p(0, "Mali"), p(1, "Mali"), p(0, "กล้า"), p(0, "แดง")])).toEqual(["M", "", "ก", "แด"]);
+  expect(marks([p(2, "mali"), p(2, "Max"), p(2, "Bo")])).toEqual(["1", "2", "B"]);
 });

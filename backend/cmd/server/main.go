@@ -22,6 +22,11 @@ func main() {
 	}
 	app := fiber.New(cfg)
 	app.Get("/api/health", func(c *fiber.Ctx) error { return c.JSON(fiber.Map{"ok": true}) })
+	// Asked for every few seconds by each open first page, so it does not count against the limit.
+	app.Get("/api/rooms", func(c *fiber.Ctx) error {
+		c.Set("Cache-Control", "no-store")
+		return c.JSON(rooms.List())
+	})
 	app.Use(limiter.New(limiter.Config{Max: 120, Expiration: time.Minute}))
 	enter := func(c *fiber.Ctx) error {
 		var p room.Profile

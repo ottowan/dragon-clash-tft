@@ -2,6 +2,7 @@
 package room
 
 import (
+	"cmp"
 	secure "crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -22,25 +23,23 @@ const (
 )
 
 var (
-	maxSeats = len(game.Teams) // no two players share a team skill
+	maxSeats = 6
 	emotes   = []string{"laugh", "shock", "evil", "clap", "cry"}
 )
 
 type Profile struct {
 	Name         string
 	Avatar, Bots int
-	Pace         int // seconds per turn, one of game.Paces
+	Pace         int  // seconds per turn, one of game.Paces
+	Public       bool // a new room is listed for everyone
 }
 
 func (p *Profile) Valid() bool {
 	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" {
-		p.Name = "Mage"
-	}
 	if p.Pace == 0 {
 		p.Pace = game.Paces[1]
 	}
-	return len([]rune(p.Name)) <= 20 && p.Avatar >= 0 && p.Avatar < maxSeats && slices.Contains(game.Paces, p.Pace) && p.Bots >= 0 && p.Bots < maxSeats
+	return p.Name != "" && len([]rune(p.Name)) <= 20 && p.Avatar >= 0 && p.Avatar < len(game.Teams) && slices.Contains(game.Paces, p.Pace) && p.Bots >= 0 && p.Bots < maxSeats
 }
 
 type Seat struct {
@@ -86,6 +85,7 @@ type Room struct {
 	Code           string
 	Seats          []*Seat
 	Pace           int
+	Public         bool
 	Version        int64
 	g              *game.Match
 	updated, epoch int64
@@ -140,6 +140,7 @@ func (s *Store) Enter(code string, p Profile) (string, string, string) {
 	var r *Room
 	if code == "" {
 		r = s.newRoom(p.Pace, now)
+		r.Public = p.Public && p.Bots == 0
 	} else {
 		r = s.rooms[strings.ToUpper(code)]
 		if r == nil {
@@ -152,7 +153,6 @@ func (s *Store) Enter(code string, p Profile) (string, string, string) {
 			return "", "", "full"
 		}
 	}
-	p.Avatar = r.free(p.Avatar)
 	x := seat(p, now)
 	r.Seats = append(r.Seats, x)
 	for range p.Bots {
@@ -165,19 +165,39 @@ func (s *Store) Enter(code string, p Profile) (string, string, string) {
 	return r.Code, x.token, ""
 }
 
-// free returns the wanted hero, or the next one nobody in the room plays.
-func (r *Room) free(want int) int {
-	for slices.ContainsFunc(r.Seats, func(x *Seat) bool { return x.Avatar == want }) {
-		want = (want + 1) % maxSeats
-	}
-	return want
+// Listed is what everyone may know about a public room.
+type Listed struct {
+	Code, Host string
+	Pace       int
+	Teams      []int
 }
 
-// Bots play for any team still free, and take its name.
+// List tells which public rooms can be joined right now, the fullest first.
+func (s *Store) List() []Listed {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []Listed{}
+	for _, r := range s.rooms {
+		if !r.Public || r.g != nil || len(r.Seats) >= maxSeats || !slices.ContainsFunc(r.Seats, func(x *Seat) bool { return !x.Bot && x.Connected }) {
+			continue
+		}
+		l := Listed{Code: r.Code, Host: r.Seats[r.host()].Name, Pace: r.Pace}
+		for _, x := range r.Seats {
+			l.Teams = append(l.Teams, x.Avatar)
+		}
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b Listed) int {
+		return cmp.Or(len(b.Teams)-len(a.Teams), strings.Compare(a.Code, b.Code))
+	})
+	return out[:min(len(out), 20)]
+}
+
+// Players may share a team, but bots play for one nobody has yet, and take its name.
 func (r *Room) addBot() {
 	var open []int
-	for a := range maxSeats {
-		if r.free(a) == a {
+	for a := range game.Teams {
+		if !slices.ContainsFunc(r.Seats, func(x *Seat) bool { return x.Avatar == a }) {
 			open = append(open, a)
 		}
 	}
@@ -198,7 +218,7 @@ func (r *Room) view(i int, now int64, err string) {
 	if x.client == nil {
 		return
 	}
-	out := map[string]any{"Code": r.Code, "Pace": r.Pace, "Seats": r.Seats, "Host": r.host(), "Me": i, "Version": r.Version, "Now": now, "Error": err}
+	out := map[string]any{"Code": r.Code, "Pace": r.Pace, "Public": r.Public, "Seats": r.Seats, "Host": r.host(), "Me": i, "Version": r.Version, "Now": now, "Error": err}
 	if r.g != nil {
 		out["Game"] = r.g.View(i)
 	}
@@ -263,7 +283,6 @@ func (s *Store) match(now int64) {
 			r.Pace = max(r.Pace, c.pace) // the table waits for whoever asked for the most time
 			c.room = r
 			c.seat.Ready = true
-			c.seat.Avatar = r.free(c.seat.Avatar)
 			r.Seats = append(r.Seats, c.seat)
 			c.send(map[string]string{"Matched": r.Code})
 		}
@@ -393,10 +412,15 @@ func (r *Room) act(i int, a Action, now int64) bool {
 			r.g.Pace = a.Pace // from the next move on
 		}
 	case "hero":
-		if !lobby || a.Index < 0 || a.Index >= maxSeats || a.Index != x.Avatar && r.free(a.Index) != a.Index {
+		if !lobby || a.Index < 0 || a.Index >= len(game.Teams) {
 			return false
 		}
 		x.Avatar = a.Index
+	case "public":
+		if !host || !lobby {
+			return false
+		}
+		r.Public = !r.Public
 	case "bot":
 		if !host || !lobby || len(r.Seats) >= maxSeats {
 			return false

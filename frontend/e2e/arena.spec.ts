@@ -2,7 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 const url = process.env.GAME_URL ?? "http://localhost:8093";
 const open = async (p: Page) => {
-  await p.addInitScript(() => localStorage.setItem("boardGuide", "1"));
+  await p.addInitScript(() => {
+    localStorage.setItem("boardGuide", "1");
+    localStorage.dragonName ??= "ผู้ทดสอบ";
+  });
   await p.goto(url);
 };
 const solo = async (p: Page, bots: number, hero = "ทีมไฟ") => {
@@ -168,7 +171,7 @@ test("two people play one round, and the rival's places stay secret", async ({ b
   const [x, y] = await Promise.all([1, 2].map(async () => (await browser.newContext()).newPage()));
   await open(x);
   await x.getByRole("button", { name: "ทีมดิน", exact: true }).click();
-  await x.getByRole("button", { name: "สร้างห้องชวนเพื่อน" }).click();
+  await x.getByRole("button", { name: "สร้างห้องส่วนตัว" }).click();
   const code = (await x.locator(".code").innerText()).trim().slice(-6);
   await open(y);
   await y.getByLabel("รหัสห้อง").fill(code);
@@ -191,6 +194,45 @@ test("two people play one round, and the rival's places stay secret", async ({ b
   await expect(y.locator(".verdict")).toBeVisible();
   const [a, b] = [await x.locator(".verdict strong").innerText(), await y.locator(".verdict strong").innerText()];
   expect([["ชนะ!", "แพ้"], ["แพ้", "ชนะ!"], ["เสมอ", "เสมอ"]]).toContainEqual([a, b]);
+});
+
+test("a public room is joined from the first page, with the same team", async ({ browser }) => {
+  test.setTimeout(60000);
+  const [x, y] = await Promise.all([1, 2].map(async () => (await browser.newContext({ viewport: { width: 390, height: 760 } })).newPage()));
+  const host = "ห้อง" + Date.now().toString(36);
+  await open(x);
+  await x.getByLabel("ชื่อของคุณ").fill(host);
+  await x.getByRole("button", { name: "ทีมลม", exact: true }).click();
+  await x.getByRole("button", { name: "สร้างห้อง Public" }).click();
+  await open(y);
+  await y.getByRole("button", { name: "ทีมน้ำ", exact: true }).click();
+  const join = y.getByRole("button", { name: "เข้าร่วมห้องของ " + host });
+  await expect(join).toBeVisible();
+  // The host can close the door and open it again.
+  await x.getByRole("button", { name: "คนที่มีรหัส" }).click();
+  await expect(join).toHaveCount(0);
+  await x.getByRole("button", { name: "ทุกคน (Public)" }).click();
+  await join.click();
+  await y.getByRole("button", { name: "ทีมลม", exact: true }).click();
+  await expect(y.getByRole("button", { name: "ทีมลม", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await y.getByRole("button", { name: "พร้อมเล่น" }).click();
+  await x.getByRole("button", { name: "เริ่มเกม" }).click();
+  await expect(y.locator(".ranks .emblem i")).toHaveCount(2); // told apart by a letter
+  await expect(y.locator(".ranks .emblem.wind")).toHaveCount(2);
+});
+
+test("nobody plays without a name", async ({ page }) => {
+  await open(page);
+  const name = page.getByLabel("ชื่อของคุณ");
+  await name.fill("  ");
+  for (const way of ["เล่นกับบอทเลย", "สร้างห้อง Public", "สร้างห้องส่วนตัว", "สุ่มหาคนเล่น"]) {
+    await page.getByRole("button", { name: way }).click();
+    await expect(page.getByRole("alert")).toHaveText("ตั้งชื่อก่อนเล่น");
+    await expect(name).toBeFocused();
+  }
+  await name.fill("มะลิ");
+  await page.getByRole("button", { name: "เล่นกับบอทเลย" }).click();
+  await expect(page.locator(".play")).toBeVisible();
 });
 
 test("the shop: change it once, merge, and Marin keeps a card", async ({ page }) => {

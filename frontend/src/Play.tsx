@@ -5,6 +5,7 @@ import { Board, mine, sheet, stand, usePhone } from "./Board";
 import { Cast } from "./Cast";
 import { Dragon, preload, Thumb } from "./Dragon";
 import { Bubble } from "./Emotes";
+import { Emblem } from "./Emblem";
 import { EMBER, heroes, icon, MARIN, NYX, SOL, splash, SYLVAN, ZEPHYR } from "./heroes";
 import { BENCH, boss, counts, fielded, full, grade, heal, hunter, kinds, LAIR, merges, needs, pairs, places, prey, range, roles, SLOTS } from "./rules";
 import { Badge, Hand, Sign } from "./Hand";
@@ -68,7 +69,7 @@ export default function Play({ room, g, offset, send, emotes, leave }: Props) {
           .map(({ p, i }) => (
             <li key={i} className={(i === me ? "me" : i === foe && !hunting ? "rival" : "") + (g.Turn === i ? " turn" : "")}>
               <button aria-label={`ดูทีมของ ${name(i)}`} aria-expanded={open === i} onClick={() => look(open === i ? -1 : i)}>
-                <img src={icon(p.Hero)} alt="" />
+                <Emblem g={g} seat={i} name={name} />
                 <b>
                   {name(i)}
                   <small>
@@ -229,7 +230,7 @@ function Draft({ risen, g, me, offset, act, name }: { risen: Risen; g: Game; me:
         <ol className="turns" aria-label="ลำดับหยิบ">
           {g.Order.map((s, i) => (
             <li key={i} className={i < g.At ? "past" : i === g.At ? "now" : ""} title={name(s)}>
-              <img src={icon(g.Players[s].Hero)} alt={name(s)} />
+              <Emblem g={g} seat={s} name={name} alt={name(s)} />
             </li>
           ))}
         </ol>
